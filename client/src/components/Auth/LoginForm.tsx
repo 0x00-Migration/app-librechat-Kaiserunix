@@ -176,7 +176,7 @@ const LoginForm: React.FC<TLoginFormProps> = ({ onSubmit, startupConfig, error, 
 
         <div className="mt-6">
           <Button
-            aria-label={localize('com_auth_continue')}
+            aria-label={isSubmitting ? 'Signing in...' : localize('com_auth_continue')}
             data-testid="login-button"
             type="submit"
             disabled={(requireCaptcha && !turnstileToken) || isSubmitting}
@@ -185,7 +185,14 @@ const LoginForm: React.FC<TLoginFormProps> = ({ onSubmit, startupConfig, error, 
             size="auth"
             className="w-full"
           >
-            {isSubmitting ? <Spinner /> : localize('com_auth_continue')}
+            {isSubmitting ? (
+              <span role="status" className="inline-flex items-center gap-2">
+                <Spinner />
+                <span>Signing in...</span>
+              </span>
+            ) : (
+              localize('com_auth_continue')
+            )}
           </Button>
         </div>
       </form>

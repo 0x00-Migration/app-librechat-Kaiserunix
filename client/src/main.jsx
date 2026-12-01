@@ -1,6 +1,11 @@
+import './dopame/shims';
 import './polyfills/storage';
 import './polyfills/regeneratorRuntime';
+import axios from 'axios';
 import { createRoot } from 'react-dom/client';
+
+axios.defaults.withCredentials = true;
+axios.defaults.adapter = ['fetch', 'xhr'];
 import { initializeI18n } from './locales/i18n';
 import App from './App';
 import '@librechat/client/style.css';

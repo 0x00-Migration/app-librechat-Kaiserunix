@@ -3,6 +3,102 @@
   <head>
     <meta charset="utf-8" />
     <base href="/" />
+    <script>
+      (function () {
+        if (window.__acdeShimsInstalled) return;
+        window.__acdeShimsInstalled = true;
+        try {
+          var KINDS = [
+            [Element, 1, null],
+            [Text, 3, '#text'],
+            [Comment, 8, '#comment'],
+            [Document, 9, '#document'],
+            [DocumentFragment, 11, '#document-fragment'],
+          ];
+          if (typeof DocumentType !== 'undefined') KINDS.push([DocumentType, 10, null]);
+          if (typeof ProcessingInstruction !== 'undefined') KINDS.push([ProcessingInstruction, 7, null]);
+          var elementName = Object.getOwnPropertyDescriptor(Element.prototype, 'nodeName');
+          var elGetter = elementName && elementName.get;
+          var subProtos = [
+            Document.prototype,
+            typeof HTMLDocument !== 'undefined' ? HTMLDocument.prototype : null,
+            Object.getPrototypeOf(document),
+            Element.prototype,
+            Text.prototype,
+            Comment.prototype,
+            DocumentFragment.prototype,
+          ].filter(function (p, idx, arr) {
+            return p && p !== Node.prototype && arr.indexOf(p) === idx;
+          });
+          function patch(prop, empty, fallback) {
+            var desc = Object.getOwnPropertyDescriptor(Node.prototype, prop);
+            if (!desc || !desc.get) return;
+            var orig = desc.get;
+            var unifiedGetter = function () {
+              if (!(this instanceof Node)) {
+                throw new TypeError('Illegal invocation');
+              }
+              for (var i = 0; i < KINDS.length; i++) {
+                if (this instanceof KINDS[i][0]) return fallback(this, KINDS[i]);
+              }
+              var own = orig.call(this);
+              return own;
+            };
+            Object.defineProperty(Node.prototype, prop, {
+              configurable: desc.configurable,
+              enumerable: desc.enumerable,
+              get: unifiedGetter,
+            });
+            // Override subclass own-getters (e.g., Document.prototype.nodeType in libacde
+            // unconditionally returning 9 even when .call()ed on an Element by Ariakit)
+            for (var j = 0; j < subProtos.length; j++) {
+              var subDesc = Object.getOwnPropertyDescriptor(subProtos[j], prop);
+              if (subDesc && subDesc.configurable) {
+                Object.defineProperty(subProtos[j], prop, {
+                  configurable: true,
+                  enumerable: subDesc.enumerable,
+                  get: unifiedGetter,
+                });
+              }
+            }
+          }
+          patch('nodeType', 0, function (_n, k) { return k[1]; });
+          patch('nodeName', '', function (n, k) {
+            return k[0] === Element ? (elGetter ? elGetter.call(n) : (n.tagName || '')) : k[2];
+          });
+        } catch (e) {}
+        try {
+          if (typeof XMLHttpRequest !== 'undefined' && typeof XMLHttpRequest.prototype.open === 'function') {
+            var origOpen = XMLHttpRequest.prototype.open;
+            XMLHttpRequest.prototype.open = function (method, url) {
+              var ret = origOpen.apply(this, arguments);
+              try {
+                var u = typeof url === 'string' ? url : String(url || '');
+                if (
+                  (u.indexOf('/') === 0 && u.indexOf('//') !== 0) ||
+                  (typeof location !== 'undefined' && u.indexOf(location.origin) === 0)
+                ) {
+                  this.withCredentials = true;
+                }
+              } catch (e) {}
+              return ret;
+            };
+          }
+        } catch (e) {}
+        try {
+          if (typeof Performance !== 'undefined' && typeof Performance.prototype.measure === 'function') {
+            var origMeasure = Performance.prototype.measure;
+            Performance.prototype.measure = function () {
+              try {
+                return origMeasure.apply(this, arguments);
+              } catch (e) {
+                return undefined;
+              }
+            };
+          }
+        } catch (e) {}
+      })();
+    </script>
     <meta name="theme-color" content="#171717" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -12,9 +108,9 @@
       content="LibreChat - An open source chat application with support for multiple AI models"
     />
     <title>LibreChat</title>
-    <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png" />
-    <link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16x16.png" />
-    <link rel="apple-touch-icon" href="assets/apple-touch-icon-180x180.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16x16.png" />
+    <link rel="apple-touch-icon" href="/assets/apple-touch-icon-180x180.png" />
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1, interactive-widget=resizes-content"
@@ -338,11 +434,11 @@
         };
         function shouldRecover() {
           try {
-            var last = Number(sessionStorage.getItem(KEY)) || 0;
+            var last = Number(localStorage.getItem(KEY)) || 0;
             if (Date.now() - last < 60000) {
               return false;
             }
-            sessionStorage.setItem(KEY, String(Date.now()));
+            localStorage.setItem(KEY, String(Date.now()));
             return true;
           } catch (e) {
             return false;
@@ -352,39 +448,9 @@
          * chunk failures (Vite preload, unhandled rejection, error boundary) join it instead
          * of tripping the loop guard and painting the error page before the reload lands. */
         window.__lcRecoverStaleAssets = function () {
-          if (window.__lcStaleAssetRecoveryPending === true) {
-            return true;
-          }
-          if (!shouldRecover()) {
-            window.__lcRumPush('stale-asset-recovery-declined');
-            return false;
-          }
-          window.__lcStaleAssetRecoveryPending = true;
-          window.__lcRumPush('stale-asset-recovery-start');
-          var reload = function () {
-            window.__lcRumPush('stale-asset-recovery-reload');
-            window.location.reload();
-          };
-          if (navigator.serviceWorker) {
-            var scopeBase = new URL('./', document.baseURI || window.location.href).href;
-            navigator.serviceWorker
-              .getRegistrations()
-              .then(function (registrations) {
-                return Promise.all(
-                  registrations
-                    .filter(function (registration) {
-                      return registration.scope.indexOf(scopeBase) === 0;
-                    })
-                    .map(function (registration) {
-                      return registration.unregister();
-                    }),
-                );
-              })
-              .then(reload, reload);
-          } else {
-            reload();
-          }
-          return true;
+          // Disabled auto-reload in Dopame OS (libacde) to avoid reload loops on packaged local assets
+          window.__lcRumPush('stale-asset-recovery-declined');
+          return false;
         };
         if (navigator.serviceWorker) {
           navigator.serviceWorker.addEventListener('message', function (event) {

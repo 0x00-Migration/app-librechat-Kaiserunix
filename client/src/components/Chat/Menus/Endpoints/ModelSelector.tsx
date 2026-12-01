@@ -71,16 +71,20 @@ function ModelSelectorContent() {
     [localize, agentsMap, modelSpecs, selectedValues, mappedEndpoints],
   );
 
+  const triggerAriaLabel = selectedDisplayValue
+    ? `${localize('com_ui_select_model')}: ${selectedDisplayValue}`
+    : localize('com_ui_select_model');
+
   const trigger = (
     <TooltipAnchor
-      aria-label={localize('com_ui_select_model')}
+      aria-label={triggerAriaLabel}
       description={modelSelectorHint}
       render={
         <button
           data-testid="model-selector-button"
           aria-keyshortcuts={modelSelectorAriaKey}
           className="border-border-light bg-presentation text-text-primary hover:bg-surface-active-alt rounded-theme-control flex h-9 max-w-full items-center gap-2 border px-3 py-2 text-sm"
-          aria-label={localize('com_ui_select_model')}
+          aria-label={triggerAriaLabel}
         >
           {selectedIcon && React.isValidElement(selectedIcon) && (
             <div className="flex shrink-0 items-center justify-center overflow-hidden">

@@ -66,9 +66,11 @@ export default function SearchButtons({ message }: { message: TMessage }) {
         )}
         onClick={clickHandler}
         title={localize('com_ui_go_to_conversation')}
+        aria-label={`${localize('com_ui_go_to_conversation')}: ${message.title || localize('com_ui_untitled')}`}
+        data-testid="search-result-go-to-convo"
       >
         <Link className="size-4 shrink-0" aria-hidden="true" />
-        <span className="truncate">{message.title}</span>
+        <span className="truncate">{message.title || localize('com_ui_untitled')}</span>
       </button>
     </div>
   );

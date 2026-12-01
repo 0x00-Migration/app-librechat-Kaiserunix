@@ -5,9 +5,14 @@ export { mapAttachments, filterAttachmentsForPart } from '@librechat/chat';
 /** Maps Files by `file_id` for quick lookup */
 export function mapFiles(files: t.TFile[]) {
   const fileMap = {} as Record<string, t.TFile>;
+  if (!Array.isArray(files)) {
+    return fileMap;
+  }
 
   for (const file of files) {
-    fileMap[file.file_id] = file;
+    if (file && file.file_id) {
+      fileMap[file.file_id] = file;
+    }
   }
 
   return fileMap;
@@ -16,9 +21,14 @@ export function mapFiles(files: t.TFile[]) {
 /** Maps Assistants by `id` for quick lookup */
 export function mapAssistants(assistants: t.Assistant[]) {
   const assistantMap = {} as Record<string, t.Assistant>;
+  if (!Array.isArray(assistants)) {
+    return assistantMap;
+  }
 
   for (const assistant of assistants) {
-    assistantMap[assistant.id] = assistant;
+    if (assistant && assistant.id) {
+      assistantMap[assistant.id] = assistant;
+    }
   }
 
   return assistantMap;
@@ -27,9 +37,14 @@ export function mapAssistants(assistants: t.Assistant[]) {
 /** Maps Agents by `id` for quick lookup */
 export function mapAgents(agents: t.Agent[]) {
   const agentsMap = {} as Record<string, t.Agent>;
+  if (!Array.isArray(agents)) {
+    return agentsMap;
+  }
 
   for (const agent of agents) {
-    agentsMap[agent.id] = agent;
+    if (agent && agent.id) {
+      agentsMap[agent.id] = agent;
+    }
   }
 
   return agentsMap;

@@ -14,7 +14,7 @@
     "test": "cross-env NODE_ENV=development jest --watch",
     "test:ci": "cross-env NODE_ENV=development COVERAGE=true jest --ci --logHeapUsage",
     "b:test": "NODE_ENV=test bunx jest --watch",
-    "b:build": "NODE_ENV=production bun --bun vite build",
+    "b:build": "NODE_ENV=production bun --bun vite build --bypass-lock",
     "b:dev": "NODE_ENV=development bunx vite"
   },
   "repository": {

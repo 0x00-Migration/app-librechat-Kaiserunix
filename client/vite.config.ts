@@ -6,7 +6,6 @@ import { defineConfig } from 'vite';
 import { Features } from 'lightningcss';
 import { THEME_BOOT_FILE } from 'librechat-data-provider';
 import { createRequire } from 'module';
-import { VitePWA } from 'vite-plugin-pwa';
 import { nodePolyfills } from 'vite-plugin-node-polyfills';
 import { compression, defineAlgorithm } from 'vite-plugin-compression2';
 import type { Plugin, Rollup } from 'vite';
@@ -53,7 +52,7 @@ const QUERY_DEVTOOLS_CHUNK_MODULES = [
 ];
 
 export default defineConfig(({ command }) => ({
-  base: '',
+  base: '/',
   server: {
     allowedHosts:
       (process.env.VITE_ALLOWED_HOSTS && process.env.VITE_ALLOWED_HOSTS.split(',')) || [],
@@ -84,139 +83,11 @@ export default defineConfig(({ command }) => ({
       },
     },
     nodePolyfills(),
-    {
-      name: 'emit-sw-heal',
-      apply: 'build',
-      generateBundle() {
-        this.emitFile({
-          type: 'asset',
-          fileName: 'sw-heal.js',
-          source: fs.readFileSync(path.resolve(import.meta.dirname, 'sw/heal.js'), 'utf8'),
-        });
-      },
-    },
     themeCacheVersion(),
     bootLoadingLabels(),
-    lazyChunkGuard(),
+    classicBundleHtml(),
     copyPublicAssets(),
-    VitePWA({
-      /** `auto` emits a parser-blocking `<script>` at the end of `<head>`. On a slow
-       *  HTTP/1.1 link it queues behind every modulepreload, so the body, and with it
-       *  the loading canvas, cannot paint until most of the bundle has downloaded.
-       *  Registration itself waits for `load` either way. */
-      injectRegister: 'script-defer',
-      registerType: 'autoUpdate', // 'prompt' | 'autoUpdate'
-      devOptions: {
-        enabled: false, // disable service worker registration in development mode
-      },
-      useCredentials: true,
-      includeManifestIcons: false,
-      workbox: {
-        globPatterns: [
-          '**/*.{js,css,html}',
-          'assets/favicon*.png',
-          'assets/icon-*.png',
-          'assets/apple-touch-icon*.png',
-          /** `manifest.webmanifest` is not listed: vite-plugin-pwa always appends it as an
-           * additional manifest entry, so globbing it too duplicates the precache entry. */
-          'assets/maskable-icon.png',
-        ],
-        globIgnores: [
-          'images/**/*',
-          '**/*.map',
-          'index.html',
-          'sw-heal.js',
-          'assets/rum.*.js',
-          'assets/locale-*.js',
-          'assets/query-devtools*.js',
-        ],
-        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
-        /**
-         * vite-plugin-pwa defaults this to `/^assets\//`, which is only true for the
-         * hashed bundle output: the icons live in `assets/` under stable filenames, so the
-         * default marks them immutable (`revision: null`) and an installed PWA would keep
-         * a rebranded icon forever. Match Vite's `[name].[hash].[ext]` shape instead so
-         * hashed chunks stay revision-free while the icons get content revisions.
-         */
-        dontCacheBustURLsMatching: /\.[\w-]{8}\.(?:js|css)$/,
-        /** LibreChat mutates index.html per request for subpath and language support. */
-        navigateFallback: null,
-        /** Reloads window clients that cannot answer a ping after activation —
-         * pages stuck on a previous build's purged precache (stale index.html)
-         * have no working code of their own to recover with. */
-        importScripts: ['sw-heal.js'],
-        runtimeCaching: [
-          {
-            urlPattern: ({ url }) => /\/assets\/locale-[^/]+\.js$/.test(url.pathname),
-            handler: 'StaleWhileRevalidate',
-            options: {
-              cacheName: 'locale-chunks',
-              cacheableResponse: {
-                statuses: [0, 200],
-              },
-              expiration: {
-                maxEntries: 80,
-                maxAgeSeconds: 30 * 24 * 60 * 60,
-              },
-            },
-          },
-        ],
-      },
-      includeAssets: [],
-      manifest: {
-        name: 'LibreChat',
-        short_name: 'LibreChat',
-        display: 'standalone',
-        background_color: '#000000',
-        theme_color: '#009688',
-        icons: [
-          {
-            src: 'assets/favicon-32x32.png',
-            sizes: '32x32',
-            type: 'image/png',
-          },
-          {
-            src: 'assets/favicon-16x16.png',
-            sizes: '16x16',
-            type: 'image/png',
-          },
-          {
-            src: 'assets/apple-touch-icon-180x180.png',
-            sizes: '180x180',
-            type: 'image/png',
-          },
-          {
-            src: 'assets/icon-192x192.png',
-            sizes: '192x192',
-            type: 'image/png',
-          },
-          {
-            src: 'assets/maskable-icon.png',
-            sizes: '512x512',
-            type: 'image/png',
-            purpose: 'maskable',
-          },
-        ],
-      },
-    }),
     ...(buildSourceMap ? [sourcemapExclude({ excludeNodeModules: true })] : []),
-    compression({
-      threshold: 10240,
-      /**
-       * Brotli's default quality of 11 costs ~13s of single-threaded CPU on this bundle
-       * against ~0.5s for gzip, and the plugin's scheduler serializes quality >= 10 as a
-       * high-memory operation. Quality 5 compresses in ~0.2s, still lands under gzip
-       * (4.3MB vs 5.0MB), and parallelizes. `.br` is only served when
-       * ENABLE_STATIC_ASSET_BROTLI is set, so the extra 0.5MB buys far less than it costs
-       * on every build of every platform.
-       */
-      algorithms: [
-        defineAlgorithm('gzip', { level: 9 }),
-        defineAlgorithm('brotliCompress', {
-          params: { [constants.BROTLI_PARAM_QUALITY]: 5 },
-        }),
-      ],
-    }),
   ],
   optimizeDeps: {
     rolldownOptions: { plugins: [sandpackConsoleIsolation()] },
@@ -237,303 +108,13 @@ export default defineConfig(({ command }) => ({
     sourcemap: buildSourceMap,
     outDir: './dist',
     minify: 'oxc',
+    cssCodeSplit: false,
     rolldownOptions: {
-      preserveEntrySignatures: 'strict',
       output: {
-        codeSplitting: {
-          groups: [
-            /**
-             * The boot chunks import Vite's dynamic-import preload helper, the Buffer and
-             * process shims, DOMPurify, uuid and dayjs. The catch-all group below captures each
-             * module's dependencies with it, so these used to land in the mermaid chunk, which
-             * depends on them too, and every page then downloaded and evaluated that whole chunk
-             * before its first request. Claiming them first keeps mermaid lazy.
-             */
-            {
-              name: 'runtime-shims',
-              test: /vite[\\/]preload-helper|node_modules[\\/]vite-plugin-node-polyfills[\\/]/,
-              priority: 1,
-            },
-            {
-              name: 'shared-libs',
-              test: /node_modules[\\/](dompurify|uuid|dayjs)[\\/]/,
-              priority: 1,
-            },
-            {
-              name: 'utilities',
-              test: /node_modules[\\/]lodash(?:\.[^\\/]+)?[\\/]/,
-              priority: 1,
-            },
-            /**
-             * The data layer imports zod at boot, and the MCP bridge chunk imports it too. Without
-             * this claim the bridge chunk captured zod as a dependency and every page loaded it.
-             */
-            {
-              name: 'validation',
-              test: /node_modules[\\/]zod[\\/]/,
-              priority: 1,
-            },
-            /**
-             * The lazy devtools import the query core and the external-store shim, which every
-             * page uses. Unclaimed, the `query-devtools` group captured them, so the boot chunks
-             * imported it and loaded the devtools and superjson on every visit.
-             */
-            /**
-             * Math and highlighting load on first need (`components/Chat/Messages/Content/rehype`).
-             * The catch-all puts every `rehype-` package in `markdown-processing`, which boot loads,
-             * so without these claims the lazy import resolved to code already downloaded.
-             */
-            /**
-             * The syntax-tree utilities are shared with react-markdown at boot. Left unclaimed,
-             * the groups below captured them as dependencies, and boot then imported (and
-             * downloaded) those chunks for the utilities, KaTeX and highlight.js included.
-             */
-            {
-              name: 'markdown-processing',
-              test: /node_modules[\\/](unist-util-[^\\/]+|hast-util-[^\\/]+|hastscript|property-information|comma-separated-tokens|space-separated-tokens|web-namespaces)[\\/]/,
-              priority: 2,
-            },
-            {
-              name: 'math-katex',
-              test: /node_modules[\\/](katex|rehype-katex)[\\/]/,
-              priority: 1,
-            },
-            {
-              name: 'markdown_highlight',
-              test: /node_modules[\\/](highlight\.js|lowlight|rehype-highlight)[\\/]/,
-              priority: 1,
-            },
-            {
-              name: 'tanstack-vendor',
-              test: /node_modules[\\/](@tanstack[\\/](query-core|react-query)|use-sync-external-store)[\\/]/,
-              priority: 1,
-            },
-            {
-              name(id: string) {
-                const fullId = id.replace(/\\/g, '/');
-                const dependencyStart = fullId.indexOf('/node_modules/');
-                /** Rules match package names, never the checkout: a repository under a path that
-                 *  contains `fetch`, `ky` or `zod` would otherwise send every dependency to that
-                 *  rule's chunk. The first `node_modules` stays, so nested dependencies still
-                 *  match their parent package (mermaid's own lodash-es, for one). */
-                const normalizedId =
-                  dependencyStart === -1 ? fullId : fullId.slice(dependencyStart);
-                if (dependencyStart !== -1) {
-                  if (normalizedId.includes('/node_modules/regenerator-runtime/')) {
-                    return 'polyfills';
-                  }
-
-                  if (
-                    normalizedId.includes('@hyperdx/') ||
-                    normalizedId.includes('@opentelemetry/') ||
-                    /* HyperDX's exception instrumentation; nothing else imports it. */
-                    normalizedId.includes('/@sentry/') ||
-                    /\/node_modules\/(?:rrweb(?:-snapshot)?|@rrweb\/[^/]+|fflate|protobufjs|long)\//.test(
-                      normalizedId,
-                    )
-                  ) {
-                    return 'rum';
-                  }
-
-                  // IMPORTANT: mermaid and ALL its dependencies must be in the same chunk
-                  // to avoid initialization order issues. This includes chevrotain, langium,
-                  // dagre-d3-es, and their nested lodash-es dependencies.
-                  if (
-                    normalizedId.includes('mermaid') ||
-                    normalizedId.includes('dagre-d3-es') ||
-                    normalizedId.includes('chevrotain') ||
-                    normalizedId.includes('langium') ||
-                    normalizedId.includes('lodash-es')
-                  ) {
-                    return 'mermaid';
-                  }
-
-                  if (normalizedId.includes('@codesandbox/sandpack')) {
-                    return 'sandpack';
-                  }
-                  if (normalizedId.includes('react-vtree')) {
-                    return 'react-vtree';
-                  }
-                  if (normalizedId.includes('react-virtualized')) {
-                    return 'virtualization';
-                  }
-                  if (normalizedId.includes('i18next') || normalizedId.includes('react-i18next')) {
-                    return 'i18n';
-                  }
-                  // Only regular lodash (not lodash-es which goes to mermaid chunk)
-                  if (normalizedId.includes('/lodash/')) {
-                    return 'utilities';
-                  }
-                  if (normalizedId.includes('date-fns')) {
-                    return 'date-utils';
-                  }
-                  if (normalizedId.includes('@dicebear')) {
-                    return 'avatars';
-                  }
-                  if (
-                    normalizedId.includes('react-dnd') ||
-                    normalizedId.includes('dnd-core') ||
-                    normalizedId.includes('react-flip-toolkit') ||
-                    normalizedId.includes('flip-toolkit')
-                  ) {
-                    return 'react-interactions';
-                  }
-                  if (normalizedId.includes('react-hook-form')) {
-                    return 'forms';
-                  }
-                  if (normalizedId.includes('react-router')) {
-                    return 'routing';
-                  }
-                  if (
-                    normalizedId.includes('qrcode.react') ||
-                    normalizedId.includes('@marsidev/react-turnstile')
-                  ) {
-                    return 'security-ui';
-                  }
-
-                  if (normalizedId.includes('@codemirror/view')) {
-                    return 'codemirror-view';
-                  }
-                  if (normalizedId.includes('@codemirror/state')) {
-                    return 'codemirror-state';
-                  }
-                  if (normalizedId.includes('@codemirror/language')) {
-                    return 'codemirror-language';
-                  }
-                  if (normalizedId.includes('@codemirror')) {
-                    return 'codemirror-core';
-                  }
-
-                  if (
-                    normalizedId.includes('react-markdown') ||
-                    normalizedId.includes('remark-') ||
-                    normalizedId.includes('rehype-')
-                  ) {
-                    return 'markdown-processing';
-                  }
-                  if (
-                    normalizedId.includes('monaco-editor') ||
-                    normalizedId.includes('@monaco-editor')
-                  ) {
-                    return 'code-editor';
-                  }
-                  if (
-                    normalizedId.includes('react-window') ||
-                    normalizedId.includes('react-virtual')
-                  ) {
-                    return 'virtualization';
-                  }
-                  if (
-                    normalizedId.includes('zod') ||
-                    normalizedId.includes('yup') ||
-                    normalizedId.includes('joi')
-                  ) {
-                    return 'validation';
-                  }
-                  /* Package names, not substrings: `fetch` matched Sentry's fetch instrumentation
-                     and put it in this boot chunk. */
-                  if (/\/node_modules\/(?:axios|ky)\//.test(normalizedId)) {
-                    return 'http-client';
-                  }
-                  if (
-                    normalizedId.includes('react-spring') ||
-                    normalizedId.includes('react-transition-group')
-                  ) {
-                    return 'animations';
-                  }
-                  if (normalizedId.includes('react-select') || normalizedId.includes('downshift')) {
-                    return 'advanced-inputs';
-                  }
-                  if (normalizedId.includes('heic-to')) {
-                    return 'heic-converter';
-                  }
-
-                  // Existing chunks
-                  if (normalizedId.includes('@radix-ui')) {
-                    return 'radix-ui';
-                  }
-                  if (normalizedId.includes('framer-motion')) {
-                    return 'framer-motion';
-                  }
-                  if (
-                    normalizedId.includes('node_modules/highlight.js') ||
-                    normalizedId.includes('node_modules/lowlight')
-                  ) {
-                    return 'markdown_highlight';
-                  }
-                  if (
-                    normalizedId.includes('katex') ||
-                    normalizedId.includes('node_modules/katex')
-                  ) {
-                    return 'math-katex';
-                  }
-                  if (normalizedId.includes('node_modules/hast-util-raw')) {
-                    return 'markdown_large';
-                  }
-                  if (
-                    QUERY_DEVTOOLS_CHUNK_MODULES.some((moduleName) =>
-                      normalizedId.includes(moduleName),
-                    )
-                  ) {
-                    return 'query-devtools';
-                  }
-                  if (normalizedId.includes('@tanstack')) {
-                    return 'tanstack-vendor';
-                  }
-                  if (normalizedId.includes('@headlessui')) {
-                    return 'headlessui';
-                  }
-
-                  if (normalizedId.includes('@icons-pack/react-simple-icons/icons/')) {
-                    return null;
-                  }
-
-                  /** Reached only through `import()`: without a chunk of their own the catch-all
-                   *  below would put them in `vendor`, which every page loads at boot. */
-                  if (normalizedId.includes('/@mcp-ui/')) {
-                    return 'mcp-ui';
-                  }
-                  if (normalizedId.includes('/@modelcontextprotocol/')) {
-                    return 'mcp-apps';
-                  }
-                  if (/\/(?:html-to-image|export-from-json|downloadjs)\//.test(normalizedId)) {
-                    return 'export-tools';
-                  }
-
-                  // Everything else falls into a generic vendor chunk.
-                  return 'vendor';
-                }
-                if (normalizedId.includes('/src/polyfills/')) {
-                  return 'polyfills';
-                }
-                // Keep lazy-loaded locale files in one chunk per locale.
-                const localeMatch = normalizedId.match(
-                  /\/src\/locales\/([^/]+)\/translation\.json$/,
-                );
-                if (localeMatch) {
-                  return localeMatch[1] === 'en' ? null : `locale-${localeMatch[1]}`;
-                }
-                // Let Rolldown decide automatically for any other files.
-                return null;
-              },
-            },
-            /**
-             * `@librechat/chat` ships one file per module so the message list, which it loads
-             * through `import()`, can stay out of boot. Left alone, Rolldown gives each module
-             * a boot chunk shares with a different set of lazy chunks its own small file; this
-             * folds the ones every page loads back into one. `$initial` is decided on the
-             * import graph before tree-shaking, and the entry files re-export the message list,
-             * so the entries and the list's own modules are left out of the test.
-             */
-            {
-              name: 'chat-boot',
-              test: /packages[\\/]chat[\\/]dist[\\/](?!(?:components|react|index)\.mjs$|components[\\/](?:messages|pane[\\/]messages)[\\/.])/,
-              tags: ['$initial'],
-            },
-          ],
-        },
+        format: 'iife',
+        name: 'LibreChatApp',
+        codeSplitting: false,
         entryFileNames: 'assets/[name].[hash].js',
-        chunkFileNames: 'assets/[name].[hash].js',
         assetFileNames: (assetInfo) => {
           if (assetInfo.names?.[0] && /\.(woff|woff2|eot|ttf|otf)$/.test(assetInfo.names[0])) {
             return 'assets/fonts/[name][extname]';
@@ -552,12 +133,12 @@ export default defineConfig(({ command }) => ({
         warn(warning);
       },
     },
-    chunkSizeWarningLimit: 1500,
+    chunkSizeWarningLimit: 25000,
   },
   resolve: {
     alias: {
       '~': path.join(import.meta.dirname, 'src/'),
-      'micromark-extension-math': 'micromark-extension-llm-math',
+      'micromark-extension-math': require.resolve('micromark-extension-llm-math'),
     },
   },
 }));
@@ -621,10 +202,34 @@ function readLoadingLabels(): Record<string, string> {
 }
 
 /**
- * Libraries the app reaches only through `import()`. A chunk rule that captures one into a boot
- * chunk, or captures a boot module into a lazy chunk, ships it to every page without any build
- * error: it happened to the query devtools, KaTeX, highlight.js and Sentry. The guard fails the
- * build instead.
+ * Converts Vite's emitted `<script type="module" crossorigin src="...">` into a classic
+ * deferred `<script defer src="...">` for the IIFE bundle so `libacde` loads the bundle
+ * identically over local files or the same-origin Dopame backend on Linux, macOS, and Windows.
+ */
+export function classicBundleHtml(): Plugin {
+  return {
+    name: 'classic-bundle-html',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html) {
+        return html
+          .replace(/<link\s+rel="modulepreload"[^>]*>\s*/g, '')
+          .replace(
+            /<script\s+type="module"\s+(?:crossorigin\s+)?src="([^"]+)"\s*><\/script>/g,
+            '<script defer src="$1"></script>',
+          )
+          .replace(
+            /<link\s+rel="stylesheet"\s+crossorigin\s+href="([^"]+)"\s*\/?>/g,
+            '<link rel="stylesheet" href="$1">',
+          );
+      },
+    },
+  };
+}
+
+/**
+ * Libraries the app reaches only through `import()`. Kept for reference when switching back to ESM splitting.
  */
 const LAZY_ONLY_PACKAGES =
   /\/node_modules\/(?:@sentry|@hyperdx|@opentelemetry|katex|rehype-katex|highlight\.js|lowlight|rehype-highlight|mermaid|@codesandbox|@tanstack\/react-query-devtools|superjson|@mcp-ui|html-to-image|heic-to|monaco-editor)\//;

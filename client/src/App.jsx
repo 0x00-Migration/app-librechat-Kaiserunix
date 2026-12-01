@@ -16,6 +16,8 @@ import UiScaleSync from '~/components/System/UiScaleSync';
 import { initializeFontSize } from '~/store/fontSize';
 import { reopenTermsOnRefusal } from '~/utils/terms';
 import { LiveAnnouncer } from '~/a11y';
+import DopameHealthBanner from '~/dopame/DopameHealthBanner';
+import DopameActionsBridge from '~/dopame/DopameActionsBridge';
 import { router } from './routes';
 import '~/Providers/MessagePartsHostContext';
 import '~/Providers/SubagentsHostContext';
@@ -84,6 +86,8 @@ const App = () => {
                       `_TRANSITION_SUPPORT_UNSTABLE` hooks this app does not use.
                       Worth revisiting once that state has moved to Jotai. */}
                     <FilesHostProvider host={appFilesHost}>
+                      <DopameHealthBanner />
+                      <DopameActionsBridge />
                       <RouterProvider router={router} useTransitions={false} />
                     </FilesHostProvider>
                     <WakeLockManager />
@@ -104,12 +108,5 @@ const App = () => {
 export default () => (
   <ScreenshotProvider>
     <App />
-    <iframe
-      src="assets/silence.mp3"
-      allow="autoplay"
-      id="audio"
-      title="audio-silence"
-      className="hidden"
-    />
   </ScreenshotProvider>
 );

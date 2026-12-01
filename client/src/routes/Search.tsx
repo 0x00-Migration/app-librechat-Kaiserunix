@@ -292,8 +292,13 @@ export default function Search() {
   }, [resultsCount, hasNextPage, localize]);
 
   const loadingSpinner = (
-    <div className="bg-surface-canvas absolute inset-0 flex items-center justify-center">
+    <div
+      role="status"
+      aria-live="polite"
+      className="bg-surface-canvas absolute inset-0 flex flex-col items-center justify-center gap-2"
+    >
       <Spinner tone="primary" />
+      <span className="text-text-secondary text-sm">Searching conversations...</span>
     </div>
   );
 

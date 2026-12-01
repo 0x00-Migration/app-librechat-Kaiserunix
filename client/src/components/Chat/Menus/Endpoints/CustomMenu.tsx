@@ -95,6 +95,7 @@ export const CustomMenu = React.forwardRef<HTMLDivElement, CustomMenuProps>(func
                 <div className="relative">
                   <Ariakit.Combobox
                     autoSelect
+                    aria-label={comboboxLabel}
                     render={combobox}
                     className={cn(
                       'peer flex h-10 w-full items-center justify-center rounded-lg border-none bg-transparent px-2 text-base',

@@ -465,6 +465,21 @@ const ChatForm = memo(function ChatForm({
     ),
   });
 
+  useEffect(() => {
+    if (index !== 0) {
+      return;
+    }
+    const onSetComposerText = (e: Event) => {
+      const text = (e as CustomEvent<{ text?: string }>).detail?.text;
+      if (typeof text === 'string') {
+        methods.setValue('text', text, { shouldValidate: true, shouldDirty: true });
+        textAreaRef.current?.focus();
+      }
+    };
+    window.addEventListener('dopame:set-composer-text', onSetComposerText);
+    return () => window.removeEventListener('dopame:set-composer-text', onSetComposerText);
+  }, [index, methods]);
+
   const interfaceDirection = useDirection();
   /** An empty `dir="auto"` field resolves to LTR, which would park an RTL interface's placeholder on
    *  the wrong edge, so the empty field follows the interface until text gives it a direction. */

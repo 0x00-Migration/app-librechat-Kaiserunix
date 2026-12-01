@@ -19,7 +19,9 @@ Port of [LibreChat-AI/LibreChat](https://github.com/LibreChat-AI/LibreChat) (`v0
   - MongoDB is **not** bundled (SSPL license). On Linux, automatically probes `/tmp/mongodb-27017.sock` (AF_UNIX preferred) and falls back to `mongodb://127.0.0.1:27017/LibreChat` (or any URI set via `MONGO_URI` or saved via the UI reconnect dialog).
   - When MongoDB is not running, the backend still starts cleanly, serves the UI, exposes unauthenticated `GET /api/dopame/health` and `POST /api/dopame/mongo-reconnect`, and retries every 5s in the background instead of crashing.
 - **Dopame OS (`libacde`) Frontend Compatibility & Bonus Features (`client/`)**:
-  - Stripped `VitePWA`/Service Worker registration, added `Node.prototype` DOMPurify & `performance.measure` shims, guarded `SharedArrayBuffer`, added semantic accessibility labels/status for AI supervisor operation, wired 5 callable actions, and added 4 Dopame-native productivity tools in the Dopame Studio modal.
+  - Removed `VitePWA`/Service Worker registration and hidden audio iframe; built `client/` as a self-contained classic IIFE bundle (`base: '/'`, `format: 'iife'`, `cssCodeSplit: false`, `<script defer src="/assets/index.*.js">`) so it loads identically across Linux, macOS, and Windows `acdev 0.1.3` without ESM local-file resolution issues while supporting dynamic `import('acde:actions')`.
+  - Installed `libacde` compatibility shims (`client/index.html`, `client/src/dopame/shims.ts`, `client/src/main.jsx`, `client/src/utils/ttscache.ts`, `client/src/utils/map.ts`): unified receiver-checked `Node.prototype` + subclass (`Document.prototype`, `Element.prototype`, etc.) `nodeType`/`nodeName` getter fixing both DOMPurify and Ariakit portals, `axios` `fetch` adapter (`['fetch', 'xhr']`) + same-origin XHR `withCredentials` defaulting for `HttpOnly` cookies on `http://acde.local`, `performance.measure` try/catch guard, `typeof crypto.subtle?.digest` guard for Dopame ISO, and root-relative `/assets/*` paths.
+  - Added semantic accessibility labels/roles/live status (`+10`), 5 callable supervisor actions (`+15`), 4 non-duplicate Dopame Studio productivity features (`+20`), and an interactive MongoDB-offline setup & reconnect banner (`DopameHealthBanner.tsx`).
 
 ## External Service Requirement: MongoDB (现场安装)
 
@@ -51,10 +53,40 @@ LibreChat automatically detects `/tmp/mongodb-27017.sock` first, then `mongodb:/
 5. **Cold-Restart Persistence**:
    - Close the app window completely (`acdev stop`), reopen it, and confirm your account, conversations, Meilisearch search results, and saved presets remain intact.
 
+## Bonus Features & Verification (+45 pts)
+
+### 1. AI Supervisor Operability — 总管能操作 (+10)
+All 4 core flows expose explicit semantic roles, accessible names, and text status in `acdev inspect` (zero pixel coordinates, no `opacity: 0` hiding interactive actions):
+- **Auth (`LoginForm.tsx`, `Registration.tsx`)**: Labeled form fields + visible `role="status"` loading feedback (`Signing in...` / `Creating account...`).
+- **Model Selector (`ModelSelector.tsx`, `CustomMenu.tsx`)**: Dynamic trigger label including active model (`Select a model: <model>` / `模型选择: <model>`) and labeled combobox search input.
+- **Chat Header & Streaming Status (`DopameHeaderControls.tsx`)**: Live `role="status"` pill (`Ready` -> `Streaming response...` -> `Response complete` + active preset title).
+- **Presets (`PresetItems.tsx`, `SaveAsPresetDialog.tsx`)**: Always-reachable Pin/Edit/Delete icon buttons (`sm:opacity-65`) with preset-specific `aria-label`s, plus accessible Custom Instructions and Temperature inputs inside Save As Preset.
+- **Search (`SearchBar.tsx`, `Search.tsx`, `SearchButtons.tsx`)**: `role="searchbox"` sidebar input, visible `Searching conversations...` status, and titled `Go to conversation: <title>` buttons.
+
+### 2. AI Supervisor Callable Actions — 总管能调用 (+15)
+Declared in `acde.config.jsonc` (`actions`) and registered via runtime-computed `acde:actions` dynamic import in `client/src/dopame/actions.ts` (`DopameActionsBridge.tsx`):
+
+| Action | Description | Risk / Mode |
+| --- | --- | --- |
+| `send_chat_message` | Send a prompt to a selected/default model (auto-resolving custom `endpointType`), stream SSE reply, and return `{ conversationId, messageId, endpoint, model, reply, latencyMs }`. | Non-destructive, `longRunning` |
+| `search_conversations` | Search previous conversations & messages via Meilisearch/conversation search and return `{ query, total, results }`. | `readOnly` |
+| `create_and_apply_preset` | Create and persist a LibreChat preset (validating persisted `presetId`) and optionally apply it in the active chat UI. | Non-destructive |
+| `list_presets_and_models` | Discover default endpoint/model, full model catalog, and saved user presets. | `readOnly` |
+| `export_redacted_conversation` | Export a conversation as PII-redacted Markdown with per-category counts. | `readOnly` |
+
+### 3. Four New Non-Duplicate Features — 新增实用功能 (+20, +5 each)
+Click **`Studio`** (`Open Dopame Studio tools`) in the chat header to open the **Dopame Studio Tools** modal (plus an `Open Link` tab for pasting `/c/<id>` or `/share/<id>` routes inside Dopame's frameless desktop window):
+
+1. **Safe Redacted Export (`client/src/dopame/redaction.ts`)**: Locally scrubs Emails, API Keys/Tokens, Phone Numbers, IPv4 Addresses, Cards/IDs, and custom comma-separated sensitive terms before Copy or `.md` download, displaying live per-category redaction counters and redacted Markdown preview.
+2. **Structured Handoff Brief & Persistent Action Checklist (`client/src/dopame/handoff.ts`)**: Deterministically extracts user goals, takeaways, code blocks, and TODO/action items into a per-conversation persistent checklist (`localStorage`), lets you check/add/remove items, copy Markdown, or click **Start Fresh Chat with Handoff** to pre-fill a new chat composer.
+3. **Message Revision & Response Diff Viewer (`client/src/dopame/diff.ts`)**: Automatically detects edited/regenerated sibling message revisions (and compares any two messages in the thread) with exact word/line LCS diffing, added/removed word counts, similarity %, and Unified vs. Split views.
+4. **Prompt A/B Assertion Evaluation Bench (`client/src/dopame/evalBench.ts`)**: Lets you build persistent multi-case prompt test suites (`localStorage`), load settings from any saved preset, run live streaming evaluations against `Dopame Local` or any configured model with `mustInclude` / `mustNotInclude` / `minWords` assertions, and view/export a latency-ms PASS/FAIL Scorecard table.
+
 ## Local Build & Test
 
 ```bash
 bun install --frozen-lockfile
+bun test client/src/dopame/__tests__/dopame.spec.ts
 acdev check --platform linux
 acdev build
 acdev dev

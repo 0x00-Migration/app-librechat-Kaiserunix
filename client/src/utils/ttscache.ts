@@ -24,7 +24,7 @@ export async function getTTSCacheKey(
   voice?: string | null,
   userId?: string | null,
 ): Promise<string | null> {
-  if (!text || typeof crypto === 'undefined' || !crypto.subtle) {
+  if (!text || typeof crypto === 'undefined' || typeof crypto.subtle?.digest !== 'function') {
     return null;
   }
   try {

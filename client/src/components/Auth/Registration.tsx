@@ -231,13 +231,20 @@ const Registration: React.FC = () => {
                   (requireCaptcha && !turnstileToken)
                 }
                 type="submit"
-                aria-label="Submit registration"
+                aria-label={isSubmitting ? 'Creating account...' : 'Submit registration'}
                 variant="submit"
                 shape="soft"
                 size="auth"
                 className="w-full"
               >
-                {isSubmitting ? <Spinner /> : localize('com_auth_continue')}
+                {isSubmitting ? (
+                  <span role="status" className="inline-flex items-center gap-2">
+                    <Spinner />
+                    <span>Creating account...</span>
+                  </span>
+                ) : (
+                  localize('com_auth_continue')
+                )}
               </Button>
             </div>
 

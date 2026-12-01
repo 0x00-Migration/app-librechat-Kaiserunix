@@ -170,7 +170,8 @@ const SearchBar = forwardRef((props: SearchBarProps, ref: React.Ref<HTMLDivEleme
     >
       <Search aria-hidden="true" className="text-text-secondary size-4 shrink-0" />
       <input
-        type="text"
+        type="search"
+        role="searchbox"
         data-testid="nav-search-input"
         ref={inputRef}
         className="placeholder-text-secondary m-0 min-w-0 flex-1 border-none bg-transparent p-0 text-sm leading-tight focus-visible:outline-hidden"

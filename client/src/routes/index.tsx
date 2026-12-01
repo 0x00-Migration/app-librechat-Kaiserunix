@@ -72,6 +72,16 @@ const loadMarketplace = () =>
 const baseEl = document.querySelector('base');
 const baseHref = baseEl?.getAttribute('href') || '/';
 
+// In Dopame OS static-entry mode, the initial URL may be /index.html or /app/<id>/index.html;
+// normalize to "/" before creating BrowserRouter so all SPA routes resolve cleanly on http://acde.local.
+if (
+  typeof window !== 'undefined' &&
+  (window.location.pathname === '/index.html' ||
+    /^\/app\/[^/]+(?:\/index\.html)?\/?$/.test(window.location.pathname))
+) {
+  window.history.replaceState(null, '', `/${window.location.search}${window.location.hash}`);
+}
+
 export const router = createBrowserRouter(
   [
     {

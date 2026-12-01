@@ -258,10 +258,9 @@ const PresetItems: FC<{
                         <div
                           className={cn(
                             'flex',
-                            // opacity keeps buttons in the tab order; pointer-events-none while
-                            // transparent so touch/pointer cannot hit invisible controls
+                            // Keep visible in libacde semantic tree (opacity-0 removes nodes from a11y tree)
                             defaultPreset?.presetId !== presetId &&
-                              'sm:pointer-events-none sm:opacity-0 sm:transition-opacity sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100 sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:focus-within:pointer-events-auto sm:focus-within:opacity-100',
+                              'sm:opacity-65 sm:transition-opacity sm:group-focus-within:opacity-100 sm:group-hover:opacity-100 sm:focus-within:opacity-100',
                           )}
                         >
                           <TooltipAnchor
@@ -270,15 +269,20 @@ const PresetItems: FC<{
                                 ? localize('com_ui_unpin')
                                 : localize('com_ui_pin')
                             }
-                            aria-label={
+                            aria-label={`${
                               defaultPreset?.presetId === presetId
                                 ? localize('com_ui_unpin')
                                 : localize('com_ui_pin')
-                            }
+                            } ${presetTitle}`}
                             render={
                               <Button
                                 variant="ghost"
                                 shape="round"
+                                aria-label={`${
+                                  defaultPreset?.presetId === presetId
+                                    ? localize('com_ui_unpin')
+                                    : localize('com_ui_pin')
+                                } ${presetTitle}`}
                                 className="text-text-tertiary hover:text-text-primary focus:text-text-primary m-0 h-full p-2"
                                 onClick={(e) => {
                                   e.preventDefault();
@@ -291,14 +295,15 @@ const PresetItems: FC<{
                             }
                           />
                         </div>
-                        <div className="flex sm:pointer-events-none sm:opacity-0 sm:transition-opacity sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100 sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:focus-within:pointer-events-auto sm:focus-within:opacity-100">
+                        <div className="flex sm:opacity-65 sm:transition-opacity sm:group-focus-within:opacity-100 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
                           <TooltipAnchor
                             description={localize('com_ui_edit')}
-                            aria-label={localize('com_ui_edit')}
+                            aria-label={`${localize('com_ui_edit')} ${presetTitle}`}
                             render={
                               <Button
                                 variant="ghost"
                                 shape="round"
+                                aria-label={`${localize('com_ui_edit')} ${presetTitle}`}
                                 className="text-text-tertiary focus:text-text-primary m-0 h-full p-2"
                                 onClick={(e) => {
                                   e.preventDefault();
@@ -311,14 +316,15 @@ const PresetItems: FC<{
                             }
                           />
                         </div>
-                        <div className="flex sm:pointer-events-none sm:opacity-0 sm:transition-opacity sm:group-focus-within:pointer-events-auto sm:group-focus-within:opacity-100 sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:focus-within:pointer-events-auto sm:focus-within:opacity-100">
+                        <div className="flex sm:opacity-65 sm:transition-opacity sm:group-focus-within:opacity-100 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
                           <TooltipAnchor
                             description={localize('com_ui_delete')}
-                            aria-label={localize('com_ui_delete')}
+                            aria-label={`${localize('com_ui_delete')} ${presetTitle}`}
                             render={
                               <Button
                                 variant="ghost"
                                 shape="round"
+                                aria-label={`${localize('com_ui_delete')} ${presetTitle}`}
                                 className="text-text-tertiary focus:text-text-primary m-0 h-full p-2"
                                 onClick={(e) => {
                                   e.preventDefault();
