@@ -3,11 +3,10 @@ const { optionalEnabled, instrumentMongooseQueryMetrics } = require('@librechat/
 const { logger } = require('@librechat/data-schemas');
 
 const mongoose = require('mongoose');
-const MONGO_URI = process.env.MONGO_URI;
 
 instrumentMongooseQueryMetrics(mongoose);
 
-if (!MONGO_URI) {
+if (!process.env.MONGO_URI && !process.env.ACDE_MANAGED_BOOT) {
   throw new Error('Please define the MONGO_URI environment variable');
 }
 /** The maximum number of connections in the connection pool. */
@@ -40,15 +39,23 @@ mongoose.connection.on('error', (err) => {
   logger.error('[connectDb] MongoDB connection error:', err);
 });
 
-async function connectDb() {
-  if (cached.conn && cached.conn?._readyState === 1) {
+async function connectDb(uriOverride) {
+  const targetUri = uriOverride || process.env.MONGO_URI;
+  if (!targetUri) {
+    throw new Error('Please define the MONGO_URI environment variable');
+  }
+
+  const isConnected = mongoose.connection.readyState === 1;
+  if (cached.conn && isConnected && !uriOverride) {
     return cached.conn;
   }
 
-  const disconnected = cached.conn && cached.conn?._readyState !== 1;
-  if (!cached.promise || disconnected) {
+  const disconnected = cached.conn && !isConnected;
+  if (!cached.promise || disconnected || uriOverride) {
+    const serverSelectionTimeoutMS = process.env.ACDE_APP_ID ? 5000 : undefined;
     const opts = {
       bufferCommands: false,
+      ...(serverSelectionTimeoutMS ? { serverSelectionTimeoutMS } : {}),
       ...(maxPoolSize ? { maxPoolSize } : {}),
       ...(minPoolSize ? { minPoolSize } : {}),
       ...(maxConnecting ? { maxConnecting } : {}),
@@ -56,20 +63,21 @@ async function connectDb() {
       ...(waitQueueTimeoutMS ? { waitQueueTimeoutMS } : {}),
       ...(autoIndex != undefined ? { autoIndex } : {}),
       ...(autoCreate != undefined ? { autoCreate } : {}),
-      // useNewUrlParser: true,
-      // useUnifiedTopology: true,
-      // bufferMaxEntries: 0,
-      // useFindAndModify: true,
-      // useCreateIndex: true
     };
     logger.info('Mongo Connection options');
     logger.info(JSON.stringify(opts, null, 2));
     mongoose.set('strictQuery', true);
-    cached.promise = mongoose.connect(MONGO_URI, opts).then((mongoose) => {
-      return mongoose;
+    cached.promise = mongoose.connect(targetUri, opts).then((m) => {
+      return m;
     });
   }
-  cached.conn = await cached.promise;
+  try {
+    cached.conn = await cached.promise;
+  } catch (err) {
+    cached.promise = null;
+    cached.conn = null;
+    throw err;
+  }
 
   return cached.conn;
 }

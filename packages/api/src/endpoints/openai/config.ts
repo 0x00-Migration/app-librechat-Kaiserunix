@@ -12,6 +12,7 @@ import { constructAzureResponsesURL } from '~/utils/azure';
 import { transformToOpenAIConfig } from './transform';
 import { createFetch } from '~/utils/generators';
 import { mergeHeaders } from '~/utils/headers';
+import { dopameMockOpenAIFetch, isDopameMockBaseURL } from '~/dopame/mockOpenAI';
 
 type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 type FetchOptions = RequestInit & { dispatcher?: Dispatcher };
@@ -318,7 +319,10 @@ export function getOpenAIConfig(
     configOptions.organization = process.env.OPENAI_ORGANIZATION;
   }
 
-  if (directEndpoint === true && configOptions?.baseURL != null) {
+  if (isDopameMockBaseURL(configOptions?.baseURL)) {
+    delete configOptions.fetchOptions;
+    configOptions.fetch = dopameMockOpenAIFetch as unknown as Fetch;
+  } else if (directEndpoint === true && configOptions?.baseURL != null) {
     const directURL = configOptions.baseURL;
     if (transportTimeouts != null) {
       /** Keep the exact URL, but use the same proxy/SSRF/timeout policy as SDK requests. */

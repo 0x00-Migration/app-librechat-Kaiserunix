@@ -25,6 +25,12 @@ export function shouldUseSecureCookie(): boolean {
     return isEnabled(secureOverride);
   }
 
+  // Dopame OS serves app pages over plain HTTP (http://acde.local) while running
+  // backends with NODE_ENV=production. Never set Secure cookies under ACDE_APP_ID.
+  if (process.env.ACDE_APP_ID) {
+    return false;
+  }
+
   const isProduction = process.env.NODE_ENV === 'production';
   const domainServer = process.env.DOMAIN_SERVER || '';
 
@@ -45,9 +51,14 @@ export function shouldUseSecureCookie(): boolean {
     hostname === 'localhost' ||
     hostname === '127.0.0.1' ||
     hostname === '::1' ||
+    hostname === 'acde.local' ||
     hostname.endsWith('.localhost');
 
   return isProduction && !isLocalhost;
+}
+
+function getSessionSameSite(): 'lax' | 'strict' {
+  return process.env.ACDE_APP_ID ? 'lax' : 'strict';
 }
 
 export const REFRESH_TOKEN_COOKIE = 'refreshToken';
@@ -68,7 +79,7 @@ export function setRefreshTokenCookie(res: Response, refreshToken: string, expir
     expires,
     httpOnly: true,
     secure: shouldUseSecureCookie(),
-    sameSite: 'strict',
+    sameSite: getSessionSameSite(),
   });
 }
 
@@ -95,7 +106,7 @@ export function setSessionHintCookie(
   res.cookie(SESSION_HINT_COOKIE, formatSessionHint({ expires: expires.getTime(), owner }), {
     expires,
     secure: shouldUseSecureCookie(),
-    sameSite: 'strict',
+    sameSite: getSessionSameSite(),
   });
 }
 
@@ -117,7 +128,7 @@ export function setLocalSessionCookies(
     expires,
     httpOnly: true,
     secure: shouldUseSecureCookie(),
-    sameSite: 'strict',
+    sameSite: getSessionSameSite(),
   });
   setSessionHintCookie(res, expires, { userId, tenantId });
 }

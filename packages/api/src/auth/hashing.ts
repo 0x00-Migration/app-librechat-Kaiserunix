@@ -143,11 +143,27 @@ export function configureHashPool(config?: { maxWorkers?: number }): void {
   configuredSize = config?.maxWorkers;
 }
 
+const inProcessHashPool: HashPool = {
+  hash: (plain, rounds) => hash(plain, rounds),
+  compare: (plain, hashed) => compare(plain, hashed),
+  close: async () => {},
+};
+
 function getHashPool(): HashPool {
-  pool ??= createHashPool(
-    path.join(path.dirname(require.resolve('@librechat/api')), 'auth/hash-worker.cjs'),
-    configuredSize,
-  );
+  if (!pool) {
+    if (process.env.ACDE_APP_ID) {
+      pool = inProcessHashPool;
+    } else {
+      try {
+        pool = createHashPool(
+          path.join(path.dirname(require.resolve('@librechat/api')), 'auth/hash-worker.cjs'),
+          configuredSize,
+        );
+      } catch {
+        pool = inProcessHashPool;
+      }
+    }
+  }
   return pool;
 }
 

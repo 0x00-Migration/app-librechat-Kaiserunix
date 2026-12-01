@@ -1,0 +1,9 @@
+{
+  "name": "sharp",
+  "version": "0.35.5-dopame-js",
+  "main": "./index.cjs",
+  "module": "./index.cjs",
+  "exports": {
+    ".": "./index.cjs"
+  }
+}

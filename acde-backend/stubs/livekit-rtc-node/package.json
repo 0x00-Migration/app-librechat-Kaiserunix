@@ -1,0 +1,9 @@
+{
+  "name": "@livekit/rtc-node",
+  "version": "0.0.0-dopame-stub",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js"
+  }
+}

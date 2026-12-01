@@ -62,7 +62,7 @@ function isObject(value: unknown): value is TraversableObject {
   // Check for TypedArrays and ArrayBuffer
   if (ArrayBuffer.isView(value)) return false;
   if (value instanceof ArrayBuffer) return false;
-  if (value instanceof SharedArrayBuffer) return false;
+  if (typeof SharedArrayBuffer !== 'undefined' && value instanceof SharedArrayBuffer) return false;
 
   // Check for other built-in types that shouldn't be traversed
   if (value instanceof Promise) return false;

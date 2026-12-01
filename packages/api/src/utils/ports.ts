@@ -8,7 +8,7 @@ import type { Request } from 'express';
 export function removePorts(req: Request): string | undefined {
   const ip = req?.['ip'];
   if (!ip) {
-    return ip;
+    return process.env.ACDE_APP_ID ? '127.0.0.1' : ip;
   }
 
   if (ip.charCodeAt(0) === 91) {

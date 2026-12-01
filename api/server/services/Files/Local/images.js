@@ -112,18 +112,8 @@ async function prepareImagesLocal(req, file) {
  * @throws {Error} - Throws an error if Firebase is not initialized or if there is an error in uploading.
  */
 async function processLocalAvatar({ buffer, userId, manual, agentId }) {
-  const userDir = path.resolve(
-    __dirname,
-    '..',
-    '..',
-    '..',
-    '..',
-    '..',
-    'client',
-    'public',
-    'images',
-    userId,
-  );
+  const paths = require('~/config/paths');
+  const userDir = path.join(paths.imageOutput, userId);
 
   const metadata = await sharp(buffer).metadata();
   const extension = metadata.format === 'gif' ? 'gif' : 'png';

@@ -31,6 +31,12 @@ router.post('/', configMiddleware, filterPresetContent, async (req, res) => {
 
   try {
     const preset = await savePreset(req.user.id, update);
+    if (!preset || !preset.presetId) {
+      logger.error('[/presets] savePreset failed without presetId', preset);
+      return res
+        .status(500)
+        .json({ error: preset?.message || 'There was an error when saving the preset' });
+    }
     res.status(201).json(preset);
   } catch (error) {
     logger.error('[/presets] error saving preset', error);

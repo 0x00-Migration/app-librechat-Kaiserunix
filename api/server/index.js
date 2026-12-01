@@ -3,7 +3,9 @@ require('../config/credentials');
 const telemetry = require('./telemetry');
 const fs = require('fs');
 const path = require('path');
-require('module-alias')({ base: path.resolve(__dirname, '..') });
+if (process.env.ACDE_MANAGED_BOOT !== 'true') {
+  require('module-alias')({ base: path.resolve(__dirname, '..') });
+}
 const cors = require('cors');
 const axios = require('axios');
 const express = require('express');
@@ -197,8 +199,26 @@ const configureGenerationStreams = () => {
 
 /** Reserved for the shutdown tasks that run after the generation job manager. */
 const SHUTDOWN_TEARDOWN_RESERVE_MS = 10_000;
+let routesMounted = false;
+let startServerPromise = null;
 
-const startServer = async () => {
+const startServer = (managedServer = null) => {
+  if (serverReady) {
+    return Promise.resolve(app);
+  }
+  if (startServerPromise) {
+    return startServerPromise;
+  }
+  startServerPromise = startServerInternal(managedServer).finally(() => {
+    startServerPromise = null;
+  });
+  return startServerPromise;
+};
+
+const startServerInternal = async (managedServer = null) => {
+  if (serverReady) {
+    return app;
+  }
   await waitForKeyvRedisClient();
   const { metricsMiddleware, metricsRouter } = createMetrics({
     collectAgentEventActorStorageMetrics: () =>
@@ -235,7 +255,7 @@ const startServer = async () => {
 
   /* Registered ahead of every route so health checks carry the headers too. */
   const securityHeaders = createSecurityHeaders();
-  if (securityHeaders) {
+  if (securityHeaders && !routesMounted) {
     app.use(securityHeaders);
   }
 
@@ -269,7 +289,9 @@ const startServer = async () => {
   configureAgentEventRuntime(appConfig?.endpoints?.agents?.eventDriven);
   warnOnUnreachableDeliveryPaths(appConfig);
   initializeFileStorage(appConfig);
-  const projectRoot = path.resolve(__dirname, '../..');
+  const projectRoot = process.env.ACDE_APP_DATA
+    ? path.resolve(process.env.ACDE_APP_DATA)
+    : path.resolve(__dirname, '../..');
   // Plugin hooks execute only when the operator opts in via DEPLOYMENT_PLUGIN_HOOKS;
   // without it, declared hook documents load as parsed-but-inert with a warning.
   await initializeDeploymentPlugins({
@@ -298,7 +320,7 @@ const startServer = async () => {
   // (via its context), not in per-override module lists.
   const toolApproval = appConfig?.endpoints?.agents?.toolApproval;
   await loadToolApprovalHooks(toolApproval?.enabled ? toolApproval.hooks : undefined, {
-    basePath: path.resolve(__dirname, '../..'),
+    basePath: projectRoot,
   });
   await runAsSystem(async () => {
     await performStartupChecks(appConfig);
@@ -373,6 +395,8 @@ const startServer = async () => {
     res.send(updatedIndexHtml);
   };
 
+  const filesRouter = routesMounted ? null : await routes.files.initialize();
+  if (!routesMounted) {
   app.get('/health', (_req, res) => res.status(200).send('OK'));
   app.get('/livez', (_req, res) => res.status(200).send('OK'));
   app.get(
@@ -385,6 +409,18 @@ const startServer = async () => {
   );
 
   /* Middleware */
+  if (process.env.ACDE_APP_ID) {
+    app.use((req, _res, next) => {
+      if (!req.ip) {
+        Object.defineProperty(req, 'ip', {
+          value: '127.0.0.1',
+          configurable: true,
+          enumerable: true,
+        });
+      }
+      next();
+    });
+  }
   app.use(requestContextMiddleware);
   app.use('/api/agents/chat', agentStartupIngressMiddleware);
   app.use(metricsMiddleware);
@@ -483,7 +519,7 @@ const startServer = async () => {
   app.use('/api/models', routes.models);
   app.use('/api/config', preAuthTenantMiddleware, optionalJwtAuth, routes.config);
   app.use('/api/assistants', routes.assistants);
-  app.use('/api/files', await routes.files.initialize());
+  app.use('/api/files', filesRouter);
   app.use(
     '/images/',
     createValidateImageRequest({
@@ -528,28 +564,9 @@ const startServer = async () => {
     enqueue: enqueueAgentTrigger,
     isReady: isAgentTriggerServiceReady,
   });
-  const server = app.listen(port, host, async (err) => {
-    if (err) {
-      logger.error('Failed to start server:', err);
-      process.exit(1);
-    }
-
-    if (host === '0.0.0.0') {
-      logger.info(
-        `Server listening on all interfaces at port ${port}. Use http://localhost:${port} to access it`,
-      );
-    } else {
-      logger.info(`Server listening at http://${host == '0.0.0.0' ? 'localhost' : host}:${port}`);
-    }
-
-    /**
-     * The listen callback is async, so any rejection from these awaits would
-     * otherwise be detached from `startServer().catch(...)` (which only
-     * catches errors that happen before `app.listen`). Without explicit
-     * handling, the global `unhandledRejection` handler would swallow init
-     * failures and leave the server listening but only partially
-     * initialized — passing liveness checks while serving broken requests.
-     */
+  routesMounted = true;
+  }
+  const runPostListenInit = async (boundServer) => {
     try {
       await runAsSystem(async () => {
         await initializeMCPs();
@@ -569,26 +586,53 @@ const startServer = async () => {
       if (inspectFlags || isEnabled(process.env.MEM_DIAG)) {
         memoryDiagnostics.start();
       }
-      initializeBackgroundResponses(server.address());
-      await initializeAgentTriggerService({
-        address: server.address(),
-        completionResultBatchSize:
-          appConfig?.endpoints?.agents?.backgroundTasks?.completionResultBatchSize,
-        completionReceiptBatching:
-          appConfig?.endpoints?.agents?.backgroundTasks?.completionReceiptBatching,
-        deadLetterRetentionDays: appConfig?.endpoints?.agents?.eventDriven?.deadLetterRetentionDays,
-        idlePolling: appConfig?.endpoints?.agents?.eventDriven?.idlePolling,
-      });
-      const scheduleEngineArmed = (await initializeScheduleEngine()) != null;
-      await initializeChannelFeedback();
-      registerShutdownTask('channel feedback export', stopChannelFeedback, { priority: 100 });
-      registerShutdownTask('channel authority cleanup', stopChannelCleanup, { priority: 100 });
-      await initializeChannelCleanup();
+
+      const rawAddress = boundServer?.address?.();
+      const effectiveAddress =
+        typeof rawAddress === 'string' || rawAddress == null
+          ? { address: '127.0.0.1', family: 'IPv4', port }
+          : rawAddress;
+
+      try {
+        initializeBackgroundResponses(effectiveAddress);
+      } catch (bgErr) {
+        if (!process.env.ACDE_APP_ID) throw bgErr;
+        logger.warn('[dopame] Background responses skipped on AF_UNIX:', bgErr?.message || bgErr);
+      }
+
+      try {
+        await initializeAgentTriggerService({
+          address: effectiveAddress,
+          completionResultBatchSize:
+            appConfig?.endpoints?.agents?.backgroundTasks?.completionResultBatchSize,
+          completionReceiptBatching:
+            appConfig?.endpoints?.agents?.backgroundTasks?.completionReceiptBatching,
+          deadLetterRetentionDays: appConfig?.endpoints?.agents?.eventDriven?.deadLetterRetentionDays,
+          idlePolling: appConfig?.endpoints?.agents?.eventDriven?.idlePolling,
+        });
+      } catch (trigErr) {
+        if (!process.env.ACDE_APP_ID) throw trigErr;
+        logger.warn('[dopame] Agent trigger service degraded on AF_UNIX:', trigErr?.message || trigErr);
+      }
+
+      let scheduleEngineArmed = false;
+      try {
+        scheduleEngineArmed = (await initializeScheduleEngine()) != null;
+      } catch (schedErr) {
+        if (!process.env.ACDE_APP_ID) throw schedErr;
+        logger.warn('[dopame] Schedule engine skipped:', schedErr?.message || schedErr);
+      }
+      try {
+        await initializeChannelFeedback();
+        registerShutdownTask('channel feedback export', stopChannelFeedback, { priority: 100 });
+        registerShutdownTask('channel authority cleanup', stopChannelCleanup, { priority: 100 });
+        await initializeChannelCleanup();
+      } catch (chanErr) {
+        if (!process.env.ACDE_APP_ID) throw chanErr;
+        logger.warn('[dopame] Channel feedback skipped:', chanErr?.message || chanErr);
+      }
       scheduleEngineState = scheduleEngineArmed ? 'armed' : 'unavailable';
-      if (!scheduleEngineArmed) {
-        // Terminal, not transient: arming is attempted once, so schedule writes are refused
-        // for the life of this process. Logged at error level because the only other signal
-        // an operator gets is a 503 on every write — every other health signal stays green.
+      if (!scheduleEngineArmed && !process.env.ACDE_APP_ID) {
         logger.error(
           '[schedules] write routes are PERMANENTLY unavailable in this process: the engine did not arm. ' +
             'Resolve the cause logged above and restart.',
@@ -599,8 +643,33 @@ const startServer = async () => {
     } catch (initErr) {
       serverReady = false;
       logger.error('Post-listen initialization failed:', initErr);
+      if (!process.env.ACDE_MANAGED_BOOT) {
+        process.exit(1);
+      }
+      throw initErr;
+    }
+  };
+
+  if (process.env.ACDE_MANAGED_BOOT === 'true') {
+    await runPostListenInit(managedServer);
+    return app;
+  }
+
+  const server = app.listen(port, host, async (err) => {
+    if (err) {
+      logger.error('Failed to start server:', err);
       process.exit(1);
     }
+
+    if (host === '0.0.0.0') {
+      logger.info(
+        `Server listening on all interfaces at port ${port}. Use http://localhost:${port} to access it`,
+      );
+    } else {
+      logger.info(`Server listening at http://${host == '0.0.0.0' ? 'localhost' : host}:${port}`);
+    }
+
+    await runPostListenInit(server);
   });
 
   configureServerTimeouts(server);
@@ -612,6 +681,7 @@ const startServer = async () => {
   });
 
   setupGracefulShutdown(server);
+  return app;
 };
 
 /**
@@ -622,11 +692,13 @@ const startServer = async () => {
  * liveness probe eventually times out. Mirrors the pattern in
  * `experimental.js`.
  */
-startServer().catch(async (err) => {
-  await closeFavorites().catch(() => undefined);
-  logger.error('Failed to start server:', err);
-  process.exit(1);
-});
+if (process.env.ACDE_MANAGED_BOOT !== 'true') {
+  startServer().catch(async (err) => {
+    await closeFavorites().catch(() => undefined);
+    logger.error('Failed to start server:', err);
+    process.exit(1);
+  });
+}
 
 let messageCount = 0;
 process.on('uncaughtException', (err) => {
@@ -711,5 +783,16 @@ process.on('unhandledRejection', (reason) => {
   logger.error('Unhandled promise rejection. The app will continue running.', { reason });
 });
 
-/** Export app for easier testing purposes */
+/** Export app and managed starter for Dopame OS / testing */
+app.startManagedServer = startServer;
+app.isMongoConnected = () => mongoose.connection.readyState === 1;
+app.reconnectMongo = async (uriOverride) => {
+  if (uriOverride) {
+    process.env.MONGO_URI = uriOverride;
+    if (mongoose.connection.readyState !== 0) {
+      await mongoose.disconnect().catch(() => undefined);
+    }
+  }
+  await connectDb(uriOverride);
+};
 module.exports = app;

@@ -216,6 +216,16 @@ export async function fetchModels({
     return models;
   }
 
+  if (baseURL) {
+    try {
+      if (new URL(baseURL).hostname.toLowerCase() === 'acde-mock.local') {
+        return ['dopame-demo-chat', 'dopame-demo-coder', 'dopame-demo-writer'];
+      }
+    } catch {
+      // Invalid URL; fall through to standard validation
+    }
+  }
+
   if (!apiKey) {
     return models;
   }

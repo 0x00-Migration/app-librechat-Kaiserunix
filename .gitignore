@@ -203,8 +203,10 @@ scripts/activity-labels/results/
 
 # Dopame OS / acdev
 .acde/
+.acde-data/
+.cache/
 node_modules/
-public/
+/public/
 dist/
 *.e2e.log
 acde-backend/bin/

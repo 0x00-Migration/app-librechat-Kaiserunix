@@ -12,7 +12,6 @@
     "packages/*"
   ],
   "scripts": {
-    "prepare": "bun -e \"\"",
     "update": "node config/update.js",
     "add-balance": "node config/add-balance.js",
     "set-balance": "node config/set-balance.js",
@@ -61,7 +60,7 @@
     "build:client-package": "cd packages/client && npm run build",
     "build:chat": "cd packages/chat && npm run build",
     "build:packages": "npm run build:data-provider && npm run build:data-schemas && npm run build:api && npm run build:client-package && npm run build:chat",
-    "build": "npx turbo run build",
+    "build": "bun run scripts/acde-build.mjs",
     "build:safe": "npx turbo run build --no-daemon",
     "frontend": "npm run build:data-provider && npm run build:data-schemas && npm run build:api && npm run build:client-package && npm run build:chat && cd client && npm run build",
     "frontend:ci": "npm run build:data-provider && npm run build:client-package && npm run build:chat && cd client && npm run build:ci",
@@ -174,7 +173,10 @@
     "acde:dev": "acdev dev",
     "acde:check": "acdev check --platform linux",
     "acde:build": "acdev build",
-    "acde:test": "acdev test"
+    "acde:test": "acdev test",
+    "dev": "acdev dev",
+    "check": "acdev check --platform linux",
+    "test:e2e": "acdev test"
   },
   "repository": {
     "type": "git",
@@ -186,44 +188,18 @@
     "url": "https://github.com/LibreChat-AI/LibreChat/issues"
   },
   "homepage": "https://librechat.ai/",
+  "dependencies": {
+    "@livekit/rtc-node": "file:./acde-backend/stubs/livekit-rtc-node",
+    "express": "^5.2.1",
+    "mongodb": "^6.14.2",
+    "sharp": "file:./acde-backend/stubs/sharp"
+  },
   "devDependencies": {
-    "@antithesishq/bombadil": "0.6.1",
-    "@axe-core/playwright": "^4.10.1",
-    "@eslint/compat": "^1.2.6",
-    "@eslint/eslintrc": "^3.3.4",
-    "@eslint/js": "^9.20.0",
-    "@playwright/test": "^1.62.1",
-    "@shadcn/lint": "^0.1.0",
-    "@stryker-mutator/api": "10.1.1",
-    "@stryker-mutator/core": "10.1.1",
-    "@stryker-mutator/instrumenter": "10.1.1",
-    "@stryker-mutator/jest-runner": "10.1.1",
     "@types/react-virtualized": "^9.22.0",
     "brace-expansion": "^2.1.2",
     "caniuse-lite": "^1.0.30001741",
     "cross-env": "^7.0.3",
     "elliptic": "^6.6.1",
-    "eslint": "^9.39.1",
-    "eslint-config-prettier": "^10.0.1",
-    "eslint-import-resolver-typescript": "^3.7.0",
-    "eslint-plugin-i18next": "^6.1.1",
-    "eslint-plugin-import": "^2.31.0",
-    "eslint-plugin-jest": "^29.1.0",
-    "eslint-plugin-jsx-a11y": "^6.10.2",
-    "eslint-plugin-prettier": "^5.2.3",
-    "eslint-plugin-react": "^7.37.4",
-    "eslint-plugin-react-hooks": "^5.1.0",
-    "eslint-plugin-simple-import-sort": "^12.1.1",
-    "eslint-plugin-sonarjs": "4.2.2",
-    "globals": "^15.14.0",
-    "husky": "^9.1.7",
-    "jest": "^30.2.0",
-    "lighthouse": "13.4.1",
-    "lint-staged": "^15.4.3",
-    "prettier": "^3.5.0",
-    "prettier-plugin-tailwindcss": "^0.6.11",
-    "turbo": "^2.10.5",
-    "typescript-eslint": "^8.60.1",
     "@acde/api": "https://pkgs.dopame.ai/acdev/0.1.3/acde-api-0.1.3.tar.gz"
   },
   "overrides": {
@@ -317,6 +293,8 @@
     "typed-rest-client": {
       "qs": "^6.16.1"
     },
+    "react-window": "1.8.11",
+    "sharp": "file:./acde-backend/stubs/sharp",
     "js-yaml": "^4.3.2",
     "ws": "^8.21.0",
     "@opentelemetry/core": "^2.9.0",

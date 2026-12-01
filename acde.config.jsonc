@@ -1,27 +1,213 @@
 {
   "$schema": "./acde.config.schema.json",
-  // A window app: a plain web page (index.html), with an optional backend in server.ts. System features come from
-  // acde:* modules (import { fs } from 'acde:fs'), granted by capabilities. For editor types write
-  // /// <reference types="@acde/api/app" /> (the app modules; shell modules are only for desktops and their own apps).
   "type": "app",
-  "id": "my-app",
-  "label": "My App",
-  // icon: a freedesktop icon name (application-x-executable, accessories-calculator …) or an .svg / .png in the project (like "icon.svg"),
-  // copied into the package at build time.
-  "icon": "application-x-executable",
-  "entry": "index.html",
-  // capabilities: the system features the app uses. "fs": true gives the app's private folder and the folders the user
-  // picks for it; name public places in fs.roots, and declaring one is what gives the app access to it:
-  // "fs": { "roots": ["documents"] }
-  // (desktop, documents, downloads, music, pictures, videos).
+  "id": "librechat",
+  "label": "LibreChat",
+  "icon": "client/public/assets/icon-192x192.png",
+  "framework": "script",
+  "size": [1280, 820],
+  "multiple": true,
+  "heapMb": 2048,
   "capabilities": {},
-  // optional: capabilities the app can run without; they are not imported statically but taken with
-  // await import('acde:<name>'), which rejects where the platform lacks them.
   "optional": [],
-  // services: desktop services the app uses (import 'acde:<name>'); not the name of a system module.
   "services": [],
-  // requests: the private requests the app accepts (another app calls open('my-app', { kind: '<name>' }));
-  // schemes: the URL schemes whose links it opens (lower case, without the colon).
   "requests": [],
-  "schemes": []
+  "schemes": [],
+  "backend": {
+    "entry": "acde-backend/server.ts",
+    "port": 3080,
+    "files": [
+      "acde-backend/bin/librechat-api.cjs",
+      "acde-backend/bin/meilisearch-linux-amd64"
+    ]
+  },
+  "actions": [
+    {
+      "name": "send_chat_message",
+      "description": "Send a chat prompt to a selected LibreChat model (or the default local/configured model), stream the assistant response, and return the conversation ID and reply text.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "User message prompt to send"
+          },
+          "endpoint": {
+            "type": "string",
+            "description": "Optional endpoint name (e.g. openAI or custom endpoint name)"
+          },
+          "model": {
+            "type": "string",
+            "description": "Optional model identifier to use"
+          },
+          "conversationId": {
+            "type": "string",
+            "description": "Optional existing conversationId to continue"
+          },
+          "promptPrefix": {
+            "type": "string",
+            "description": "Optional custom system instructions for this turn"
+          }
+        },
+        "required": ["message"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "conversationId": { "type": "string" },
+          "messageId": { "type": "string" },
+          "endpoint": { "type": "string" },
+          "model": { "type": "string" },
+          "reply": { "type": "string" },
+          "latencyMs": { "type": "number" }
+        }
+      },
+      "annotations": {
+        "destructive": false,
+        "longRunning": true
+      }
+    },
+    {
+      "name": "search_conversations",
+      "description": "Search previous LibreChat conversations and messages by keyword using Meilisearch / conversation search and return matching threads and snippets.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Search keyword or phrase"
+          },
+          "limit": {
+            "type": "number",
+            "description": "Maximum number of results to return (default 10, max 50)"
+          }
+        },
+        "required": ["query"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string" },
+          "total": { "type": "number" },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "conversationId": { "type": "string" },
+                "title": { "type": "string" },
+                "snippet": { "type": "string" },
+                "updatedAt": { "type": "string" }
+              }
+            }
+          }
+        }
+      },
+      "annotations": {
+        "destructive": false,
+        "toolRisk": "readOnly"
+      }
+    },
+    {
+      "name": "create_and_apply_preset",
+      "description": "Create and persist a new LibreChat preset (with title, endpoint, model, custom instructions, and optional temperature) and optionally apply it as the active chat preset.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Display name of the preset"
+          },
+          "endpoint": {
+            "type": "string",
+            "description": "Optional endpoint name"
+          },
+          "model": {
+            "type": "string",
+            "description": "Optional model identifier"
+          },
+          "promptPrefix": {
+            "type": "string",
+            "description": "Custom system instructions for the preset"
+          },
+          "temperature": {
+            "type": "number",
+            "description": "Sampling temperature between 0 and 2"
+          },
+          "apply": {
+            "type": "boolean",
+            "description": "Whether to immediately apply this preset in the chat UI (default true)"
+          }
+        },
+        "required": ["title"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "presetId": { "type": "string" },
+          "title": { "type": "string" },
+          "endpoint": { "type": "string" },
+          "model": { "type": "string" },
+          "promptPrefix": { "type": "string" },
+          "applied": { "type": "boolean" }
+        }
+      },
+      "annotations": {
+        "destructive": false
+      }
+    },
+    {
+      "name": "list_presets_and_models",
+      "description": "List available AI endpoints, models, and saved user presets in LibreChat so callers can discover valid model IDs and preset IDs.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "defaultEndpoint": { "type": "string" },
+          "defaultModel": { "type": "string" },
+          "modelsByEndpoint": { "type": "object" },
+          "presets": { "type": "array", "items": { "type": "object" } }
+        }
+      },
+      "annotations": {
+        "destructive": false,
+        "toolRisk": "readOnly"
+      }
+    },
+    {
+      "name": "export_redacted_conversation",
+      "description": "Export a conversation as PII-redacted Markdown with emails, API keys, phones, IPs, and optional custom terms masked out.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "conversationId": {
+            "type": "string",
+            "description": "Conversation ID to export (defaults to most recent conversation)"
+          },
+          "customTerms": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Optional extra sensitive words to redact"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "conversationId": { "type": "string" },
+          "title": { "type": "string" },
+          "totalRedactions": { "type": "number" },
+          "countsByCategory": { "type": "object" },
+          "markdown": { "type": "string" }
+        }
+      },
+      "annotations": {
+        "destructive": false,
+        "toolRisk": "readOnly"
+      }
+    }
+  ]
 }

@@ -34,7 +34,7 @@ function loadAndFormatTools({ directory, adminFilter = [], adminIncluded = [] })
   const included = new Set(adminIncluded);
   const tools = [];
   /* Structured Tools Directory */
-  const files = fs.readdirSync(directory);
+  const files = directory && fs.existsSync(directory) ? fs.readdirSync(directory) : [];
 
   if (included.size > 0 && adminFilter.length > 0) {
     logger.warn(
