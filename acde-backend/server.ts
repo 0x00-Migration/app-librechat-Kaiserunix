@@ -104,6 +104,7 @@ async function main(): Promise<void> {
   process.env.ALLOW_UNVERIFIED_EMAIL_LOGIN = process.env.ALLOW_UNVERIFIED_EMAIL_LOGIN || 'true';
   process.env.ALLOW_SOCIAL_LOGIN = process.env.ALLOW_SOCIAL_LOGIN || 'false';
   process.env.ALLOW_PASSWORD_RESET = process.env.ALLOW_PASSWORD_RESET || 'false';
+  process.env.BAN_VIOLATIONS = process.env.BAN_VIOLATIONS || 'false';
   process.env.SEARCH = 'true';
   process.env.MEILI_NO_ANALYTICS = 'true';
   process.env.AGENT_TRIGGERS_SELF_URL = `http://127.0.0.1:${port}`;

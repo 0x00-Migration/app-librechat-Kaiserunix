@@ -58,8 +58,9 @@ const banResponse = async (req, res) => {
     return redirectOAuthFailure(res, ErrorTypes.AUTH_BANNED);
   }
 
-  const ua = uap(req.headers['user-agent']);
-  if (!ua.browser.name) {
+  const rawUa = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : '';
+  const ua = uap(rawUa);
+  if (!ua.browser.name && !/\bacde\/\d/i.test(rawUa)) {
     return res.status(403).json({ message });
   } else if (isInteractiveAgentChatRequest(req)) {
     return await denyRequest(req, res, { type: ViolationTypes.BAN });

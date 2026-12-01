@@ -18,8 +18,12 @@ const { logViolation } = require('../../cache');
  * app.use(uaParser);
  */
 async function uaParser(req, res, next) {
+  const rawUa = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : '';
+  if (process.env.ACDE_APP_ID || /\bacde\/\d/i.test(rawUa)) {
+    return next();
+  }
   const { NON_BROWSER_VIOLATION_SCORE: score = 20 } = process.env;
-  const ua = uap(req.headers['user-agent']);
+  const ua = uap(rawUa);
 
   if (!ua.browser.name) {
     const type = ViolationTypes.NON_BROWSER;
