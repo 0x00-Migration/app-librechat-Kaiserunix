@@ -209,4 +209,5 @@ node_modules/
 /public/
 dist/
 *.e2e.log
-acde-backend/bin/
+acde-backend/bin/*
+!acde-backend/bin/.gitkeep

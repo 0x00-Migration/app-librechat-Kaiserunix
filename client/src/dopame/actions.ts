@@ -31,10 +31,11 @@ export interface DopameActionDefinition {
   description: string;
   inputSchema: Record<string, unknown>;
   outputSchema: Record<string, unknown>;
+  longRunning?: boolean;
   annotations: {
+    readOnly?: boolean;
     destructive: boolean;
     toolRisk?: 'readOnly' | 'risky' | 'destructive';
-    longRunning?: boolean;
   };
 }
 
@@ -78,9 +79,9 @@ export const DOPAME_ACTION_DEFINITIONS: DopameActionDefinition[] = [
         latencyMs: { type: 'number' },
       },
     },
+    longRunning: true,
     annotations: {
       destructive: false,
-      longRunning: true,
     },
   },
   {

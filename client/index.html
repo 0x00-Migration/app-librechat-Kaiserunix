@@ -553,8 +553,9 @@
             var labels = '__BOOT_LOADING_LABELS__';
             var lang = String(window.__lcBootLang || '');
             var label = labels[lang] || labels[lang.split('-')[0]] || labels.en;
-            if (typeof label === 'string') {
-              document.getElementById('boot-indicator-label').textContent = label;
+            var el = document.getElementById('boot-indicator-label');
+            if (el && typeof label === 'string') {
+              el.textContent = label;
             }
           })();
         </script>

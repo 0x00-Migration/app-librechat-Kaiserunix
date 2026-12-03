@@ -16,9 +16,9 @@
   "backend": {
     "entry": "acde-backend/server.ts",
     "port": 3080,
+    "lifetime": "app",
     "files": [
-      "acde-backend/bin/librechat-api.cjs",
-      "acde-backend/bin/meilisearch-linux-amd64"
+      "acde-backend/bin"
     ]
   },
   "actions": [
@@ -62,9 +62,9 @@
           "latencyMs": { "type": "number" }
         }
       },
+      "longRunning": true,
       "annotations": {
-        "destructive": false,
-        "longRunning": true
+        "destructive": false
       }
     },
     {
@@ -104,6 +104,7 @@
         }
       },
       "annotations": {
+        "readOnly": true,
         "destructive": false,
         "toolRisk": "readOnly"
       }
@@ -173,6 +174,7 @@
         }
       },
       "annotations": {
+        "readOnly": true,
         "destructive": false,
         "toolRisk": "readOnly"
       }
@@ -205,6 +207,7 @@
         }
       },
       "annotations": {
+        "readOnly": true,
         "destructive": false,
         "toolRisk": "readOnly"
       }

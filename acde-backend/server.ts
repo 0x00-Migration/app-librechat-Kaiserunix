@@ -43,7 +43,9 @@ function installMockOpenAIFetchInterceptor(): void {
 function resolveWebDistDir(): string {
   const candidates = [
     process.env.ACDE_WEB_DIST ? path.resolve(process.env.ACDE_WEB_DIST) : null,
-    // Built package layout: .acde/backend/server.js -> .acde/web
+    // Built package layout (acdev 1.2.3+): .acde/backend/acde-backend/server.js -> .acde/web
+    path.resolve(CURRENT_DIR, '..', '..', 'web'),
+    // Built package layout (acdev 0.1.3): .acde/backend/server.js -> .acde/web
     path.resolve(CURRENT_DIR, '..', 'web'),
     // Source/dev layouts
     path.resolve(CURRENT_DIR, '..', 'dist'),

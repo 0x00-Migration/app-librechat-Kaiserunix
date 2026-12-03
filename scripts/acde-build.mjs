@@ -221,29 +221,20 @@ exports.requireLazyModule = requireLazyModule;
   }
   console.log(`[acde-build] Patched @librechat/agents lazyRequire statically (${patchedLazyRequire} match).`);
   const apiBundleSrc = path.join(apiOutDir, 'librechat-api.cjs');
-  const apiBundleWebDst = path.join(rootDist, '_acde_bin', 'librechat-api.cjs');
-  fs.mkdirSync(path.dirname(apiBundleWebDst), { recursive: true });
-  fs.copyFileSync(apiBundleSrc, apiBundleWebDst);
   console.log(
-    `[acde-build] Staged librechat-api.cjs (${(fs.statSync(apiBundleSrc).size / 1048576).toFixed(1)} MB).`,
+    `[acde-build] Staged librechat-api.cjs (${(fs.statSync(apiBundleSrc).size / 1048576).toFixed(1)} MB) in acde-backend/bin/.`,
   );
 
-  // 5. Bundle Linux x86_64 Meilisearch binary into BOTH dist/_acde_bin/ (acdev 0.1.3)
-  //    and acde-backend/bin/ (backend.files for acdev 0.1.4+)
+  // 5. Bundle Linux x86_64 Meilisearch binary into acde-backend/bin/ (copied by acdev 1.2.3 backend.files)
   const meiliBin = await ensureMeilisearchBinary();
   if (meiliBin) {
-    const targets = [
-      path.join(rootDist, '_acde_bin', MEILI_FILENAME),
-      path.join(ROOT, 'acde-backend', 'bin', MEILI_FILENAME),
-    ];
-    for (const target of targets) {
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.copyFileSync(meiliBin, target);
-      if (process.platform !== 'win32') {
-        fs.chmodSync(target, 0o755);
-      }
+    const target = path.join(ROOT, 'acde-backend', 'bin', MEILI_FILENAME);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.copyFileSync(meiliBin, target);
+    if (process.platform !== 'win32') {
+      fs.chmodSync(target, 0o755);
     }
-    console.log('[acde-build] Staged Meilisearch Linux x86_64 binary for packaging.');
+    console.log('[acde-build] Staged Meilisearch Linux x86_64 binary in acde-backend/bin/ for backend.files packaging.');
   }
 
   console.log('[acde-build] Complete.');
