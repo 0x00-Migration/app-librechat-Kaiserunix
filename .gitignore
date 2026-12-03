@@ -211,3 +211,6 @@ dist/
 *.e2e.log
 acde-backend/bin/*
 !acde-backend/bin/.gitkeep
+!.acde-sdk/
+!.acde-sdk/**
+!.acde-sdk/**/*.d.ts
