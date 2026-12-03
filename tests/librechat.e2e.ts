@@ -403,10 +403,19 @@ test(
     await expect(win.getByRole('button', { name: /Open Dopame Studio tools/i })).toBeVisible();
 
     // Verify Presets menu semantic operability (including previously opacity-0 Edit/Delete buttons)
-    await win.getByRole('button', { name: /^(Presets|预设)$/i }).click();
-    await expect(win.getByRole('button', { name: /Starter Reviewer Preset/i }).first()).toBeVisible({
-      timeout: 10000,
-    });
+    const presetsButton = win.getByRole('button', { name: /^(Presets|预设)$/i });
+    const starterPreset = win.getByRole('button', { name: /Starter Reviewer Preset/i }).first();
+    await presetsButton.click();
+    // A click that lands during the presets refetch right after boot can be swallowed
+    // (seen ~1 in 3 runs on Linux); click once more only if the menu is still collapsed.
+    try {
+      await starterPreset.waitFor({ state: 'visible', timeout: 5000 });
+    } catch {
+      if ((await presetsButton.states()).includes('collapsed')) {
+        await presetsButton.click();
+      }
+    }
+    await expect(starterPreset).toBeVisible({ timeout: 10000 });
     await expect(
       win.getByRole('button', { name: /(Edit|编辑).*Starter Reviewer Preset/i }),
     ).toBeVisible();
@@ -538,6 +547,9 @@ test(
     // Reload and verify session (in acdev test's in-memory ACDE_STORAGE="" mode, re-login if redirected)
     await win.reload({ timeout: 30000 });
     await waitForAppBoot(win);
+    // acdev test restarts the backend on reload; wait until LibreChat is re-mounted
+    // (the host answers /api/auth/* with 503 until then) before re-login.
+    await waitForSettledHealth(win);
     await expect
       .poll(
         async () => {

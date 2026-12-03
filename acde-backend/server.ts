@@ -3,7 +3,7 @@ import http from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import express, { type Express, type Request, type Response } from 'express';
+import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { ensureLibreChatYaml, getAppDataDir, loadOrCreateConfig } from './secrets';
 import { MeilisearchManager } from './meilisearch';
 import { MongoConnectionManager } from './mongo';
@@ -12,6 +12,7 @@ import { dopameMockOpenAIFetch, isDopameMockBaseURL } from '../packages/api/src/
 const CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const MOCK_MODELS = ['dopame-demo-chat', 'dopame-demo-coder', 'dopame-demo-writer'];
 const MOCK_ENDPOINT_NAME = 'Dopame Local';
+const INITIAL_BOOT_WAIT_MS = 20000;
 
 type ManagedLibreChatApp = Express & {
   startManagedServer?: (server: http.Server) => Promise<Express>;
@@ -143,6 +144,7 @@ async function main(): Promise<void> {
   let librechatApp: ManagedLibreChatApp | null = null;
   let librechatBootError: string | null = null;
   let bootPromise: Promise<boolean> | null = null;
+  let initialBootPromise: Promise<boolean> | null = null;
   let meiliReadyPromise: Promise<unknown> | null = null;
 
   const getHealthPayload = () => {
@@ -287,6 +289,20 @@ async function main(): Promise<void> {
     res.status(404).end();
   });
 
+  // On a cold start the page's first /api/auth/refresh arrives before LibreChat is mounted;
+  // a 503 there drops a still-valid refreshToken session to /login. Hold only that request until
+  // the initial MongoDB discovery + mount settles, so /api/config and the offline UI stay instant
+  // (later offline retries keep answering 503 fast).
+  hostApp.post('/api/auth/refresh', async (_req: Request, _res: Response, next: NextFunction) => {
+    if (!librechatApp && initialBootPromise) {
+      await Promise.race([
+        initialBootPromise.catch(() => false),
+        new Promise((resolve) => setTimeout(resolve, INITIAL_BOOT_WAIT_MS)),
+      ]);
+    }
+    next();
+  });
+
   // Delegate to mounted full LibreChat app once initialized
   hostApp.use((req, res, next) => {
     if (librechatApp) {
@@ -360,7 +376,9 @@ async function main(): Promise<void> {
     masterKey: cfg.MEILI_MASTER_KEY,
   });
 
-  const ok = await bootLibreChat();
+  initialBootPromise = bootLibreChat();
+  const ok = await initialBootPromise;
+  initialBootPromise = null;
   if (!ok) {
     console.warn(
       `[dopame] MongoDB unavailable at startup (${mongo.getStatus().error}). Serving offline setup UI and retrying every 5s.`,
