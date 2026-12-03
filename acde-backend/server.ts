@@ -169,12 +169,28 @@ async function main(): Promise<void> {
     };
   };
 
+  class MongoRebindForbiddenError extends Error {
+    constructor() {
+      super(
+        'Changing the MongoDB URI over HTTP is disabled after initial setup. Update MONGO_URI or ACDE_APP_DATA/config.json and restart LibreChat.',
+      );
+      this.name = 'MongoRebindForbiddenError';
+    }
+  }
+
   const bootLibreChat = async (overrideUri?: string): Promise<boolean> => {
     while (bootPromise) {
       await bootPromise;
       if (librechatApp && !overrideUri && librechatApp.isMongoConnected?.() !== false) {
         return true;
       }
+    }
+    if (
+      overrideUri &&
+      (Boolean(librechatApp) || Boolean(mongo.getSavedUri())) &&
+      !mongo.matchesConfiguredUri(overrideUri)
+    ) {
+      throw new MongoRebindForbiddenError();
     }
     if (librechatApp && !overrideUri && librechatApp.isMongoConnected?.() !== false) {
       return true;
@@ -275,10 +291,33 @@ async function main(): Promise<void> {
   });
 
   hostApp.post('/api/dopame/mongo-reconnect', express.json({ limit: '64kb' }), async (req: Request, res: Response) => {
-    const requestedUri = typeof req.body?.uri === 'string' ? req.body.uri.trim() : undefined;
-    const connected = await bootLibreChat(requestedUri || undefined);
-    res.set('Cache-Control', 'no-store');
-    res.status(connected ? 200 : 503).json(getHealthPayload());
+    const requestedUri = typeof req.body?.uri === 'string' ? req.body.uri.trim() : '';
+    const isInitialized = Boolean(librechatApp) || Boolean(mongo.getSavedUri());
+    if (requestedUri && isInitialized && !mongo.matchesConfiguredUri(requestedUri)) {
+      res.set('Cache-Control', 'no-store');
+      res.status(403).json({
+        ...getHealthPayload(),
+        error:
+          'Changing the MongoDB URI over HTTP is disabled after initial setup. Update MONGO_URI or ACDE_APP_DATA/config.json and restart LibreChat.',
+      });
+      return;
+    }
+    const effectiveOverride = !isInitialized && requestedUri ? requestedUri : undefined;
+    try {
+      const connected = await bootLibreChat(effectiveOverride);
+      res.set('Cache-Control', 'no-store');
+      res.status(connected ? 200 : 503).json(getHealthPayload());
+    } catch (err) {
+      if (err instanceof MongoRebindForbiddenError) {
+        res.set('Cache-Control', 'no-store');
+        res.status(403).json({
+          ...getHealthPayload(),
+          error: err.message,
+        });
+        return;
+      }
+      throw err;
+    }
   });
 
   hostApp.get('/health', (_req: Request, res: Response) => res.status(200).send('OK'));

@@ -1,12 +1,12 @@
 # LibreChat (Dopame OS Port)
 
-Port of [LibreChat-AI/LibreChat](https://github.com/LibreChat-AI/LibreChat) (`v0.8.9`, commit `d4e85d2205`, MIT License) to Dopame OS (`acdev 0.1.3`, Bun `1.4.5`, Linux `x86_64`).
+Port of [LibreChat-AI/LibreChat](https://github.com/LibreChat-AI/LibreChat) (`v0.8.9`, commit `d4e85d2205`, MIT License) to Dopame OS (`acdev 1.2.3`, Bun `1.4.5`, Linux `x86_64`).
 
 ## Summary of Changes
 
 - **Packaging & Config (`acde.config.jsonc`, `scripts/acde-build.mjs`)**:
-  - Configured `acde.config.jsonc` (`id: "librechat"`, `framework: "script"`, `heapMb: 2048`, `multiple: true`, `icon: "client/public/assets/icon-192x192.png"`, `backend: { entry: "acde-backend/server.ts", port: 3080, files: [...] }`, and 5 Dopame supervisor `actions`).
-  - Kept `@acde/api` pinned to the official HTTPS tarball URL (`https://pkgs.dopame.ai/acdev/0.1.3/acde-api-0.1.3.tar.gz`) with `bunfig.toml` (`linker = "hoisted"`) and `bun.lock` for deterministic `bun install --frozen-lockfile` on Linux.
+  - Configured `acde.config.jsonc` (`id: "librechat"`, `framework: "script"`, `heapMb: 2048`, `multiple: true`, `icon: "client/public/assets/icon-192x192.png"`, `backend: { entry: "acde-backend/server.ts", port: 3080, lifetime: "app", files: ["acde-backend/bin"] }`, and 5 Dopame supervisor `actions`).
+  - Pinned `@acde/api` to the bundled `acdev 1.2.3` SDK (`file:./.acde-sdk`, synced via `acdev sdk update`) with `bunfig.toml` (`linker = "hoisted"`) and `bun.lock` for deterministic `bun install --frozen-lockfile` on Linux.
   - Split backend bundling: thin `acde-backend/server.ts` entry (~3.7 MB, instant startup) lazily loads pre-bundled minified CJS `librechat-api.cjs` after secrets, Meilisearch, and MongoDB are ready; replaced native `sharp` and optional `@livekit/rtc-node` with pure-JS compatibility stubs (`acde-backend/stubs/`) so zero platform-specific `.node` binaries are required.
 - **Zero-Config Secrets, Auth & Same-Origin `http://acde.local` (`acde-backend/secrets.ts`, `packages/api/src/oauth/csrf.ts`, `packages/api/src/auth/hashing.ts`, `packages/api/src/utils/ports.ts`)**:
   - Auto-generates `JWT_SECRET`, `JWT_REFRESH_SECRET`, `CREDS_KEY` (64 hex), `CREDS_IV` (32 hex), `MEILI_MASTER_KEY`, and `SESSION_SECRET` atomically (`tmp + rename`, mode `0600`) in `ACDE_APP_DATA/config.json` on first boot (zero hardcoded secrets).
@@ -19,7 +19,7 @@ Port of [LibreChat-AI/LibreChat](https://github.com/LibreChat-AI/LibreChat) (`v0
   - MongoDB is **not** bundled (SSPL license). On Linux, automatically probes `/tmp/mongodb-27017.sock` (AF_UNIX preferred) and falls back to `mongodb://127.0.0.1:27017/LibreChat` (or any URI set via `MONGO_URI` or saved via the UI reconnect dialog).
   - When MongoDB is not running, the backend still starts cleanly, serves the UI, exposes unauthenticated `GET /api/dopame/health` and `POST /api/dopame/mongo-reconnect`, and retries every 5s in the background instead of crashing.
 - **Dopame OS (`libacde`) Frontend Compatibility & Bonus Features (`client/`)**:
-  - Removed `VitePWA`/Service Worker registration and hidden audio iframe; built `client/` as a self-contained classic IIFE bundle (`base: '/'`, `format: 'iife'`, `cssCodeSplit: false`, `<script defer src="/assets/index.*.js">`) so it loads identically across Linux, macOS, and Windows `acdev 0.1.3` without ESM local-file resolution issues while supporting dynamic `import('acde:actions')`.
+  - Removed `VitePWA`/Service Worker registration and hidden audio iframe; built `client/` as a self-contained classic IIFE bundle (`base: '/'`, `format: 'iife'`, `cssCodeSplit: false`, `<script defer src="/assets/index.*.js">`) so it loads identically across Linux, macOS, and Windows `acdev 1.2.3` without ESM local-file resolution issues while supporting dynamic `import('acde:actions')`.
   - Installed `libacde` compatibility shims (`client/index.html`, `client/src/dopame/shims.ts`, `client/src/main.jsx`, `client/src/utils/ttscache.ts`, `client/src/utils/map.ts`): unified receiver-checked `Node.prototype` + subclass (`Document.prototype`, `Element.prototype`, etc.) `nodeType`/`nodeName` getter fixing both DOMPurify and Ariakit portals, `axios` `fetch` adapter (`['fetch', 'xhr']`) + same-origin XHR `withCredentials` defaulting for `HttpOnly` cookies on `http://acde.local`, `performance.measure` try/catch guard, `typeof crypto.subtle?.digest` guard for Dopame ISO, and root-relative `/assets/*` paths.
   - Added semantic accessibility labels/roles/live status (`+10`), 5 callable supervisor actions (`+15`), 4 non-duplicate Dopame Studio productivity features (`+20`), and an interactive MongoDB-offline setup & reconnect banner (`DopameHealthBanner.tsx`).
 

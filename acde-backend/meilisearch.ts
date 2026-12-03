@@ -662,8 +662,6 @@ export class MeilisearchManager {
               `127.0.0.1:${port}`,
               '--db-path',
               dbPath,
-              '--master-key',
-              masterKey,
               '--no-analytics',
               '--env',
               'production',

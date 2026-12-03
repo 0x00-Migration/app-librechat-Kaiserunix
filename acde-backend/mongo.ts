@@ -103,6 +103,17 @@ export class MongoConnectionManager {
     return this.status.uri;
   }
 
+  getSavedUri(): string | null {
+    return this.savedUri || null;
+  }
+
+  matchesConfiguredUri(candidate: string): boolean {
+    const trimmed = candidate.trim();
+    if (!trimmed) return true;
+    const known = [this.status.uri, this.savedUri].filter((u): u is string => Boolean(u));
+    return known.some((u) => u === trimmed || redactMongoCredentials(u) === trimmed);
+  }
+
   markConnected(uri: string): void {
     this.status = {
       ...this.status,
