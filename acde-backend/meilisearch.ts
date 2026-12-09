@@ -6,6 +6,28 @@ import { fileURLToPath } from 'node:url';
 
 const CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url));
 
+export const STANDARD_LINUX_LOADER = '/lib64/ld-linux-x86-64.so.2';
+
+export interface NixOsLoaderInfo {
+  ldLinuxPath: string | null;
+  libDirs: string[];
+  hasLibGcc: boolean;
+}
+
+export interface LinuxSpawnCommand {
+  command: string;
+  args: string[];
+  viaLoader: boolean;
+  libraryPath: string | null;
+}
+
+export interface LinuxLoaderFsDeps {
+  platform?: NodeJS.Platform;
+  existsSync?: (p: string) => boolean;
+  readFileSync?: (p: string, enc: BufferEncoding) => string;
+  readdirSync?: (p: string) => string[];
+}
+
 export interface MeilisearchStatus {
   connected: boolean;
   mode: 'binary' | 'in-process' | 'offline';
@@ -14,6 +36,231 @@ export interface MeilisearchStatus {
 }
 
 const IN_PROCESS_HOST = 'http://acde-meili.local';
+
+function safeExists(existsFn: (p: string) => boolean, p: string): boolean {
+  try {
+    return existsFn(p);
+  } catch {
+    return false;
+  }
+}
+
+function safeReaddir(readdirFn: (p: string) => string[], p: string): string[] {
+  try {
+    return readdirFn(p);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Pure parser for Linux `/proc/self/maps` that extracts the active glibc dynamic
+ * linker (`ld-linux-x86-64.so.2`) and shared library directories (`libgcc_s.so.1`,
+ * `libc.so.6`, `libm.so.6`, etc.). Uses POSIX path semantics so unit tests behave
+ * identically across Windows, macOS, and Linux.
+ */
+export function parseNixOsLoaderFromProcMaps(mapsText: string): NixOsLoaderInfo {
+  let ldLinuxPath: string | null = null;
+  let libcDir: string | null = null;
+  let hasLibGcc = false;
+
+  const libGccDirs: string[] = [];
+  const glibcDirs: string[] = [];
+  const otherLibDirs: string[] = [];
+
+  for (const rawLine of mapsText.split(/\r?\n/)) {
+    const line = rawLine.trimEnd();
+    if (!line) continue;
+    const match = line.match(/^[0-9a-f]+-[0-9a-f]+\s+\S+\s+[0-9a-f]+\s+\S+\s+\d+\s+(\/.+)$/i);
+    if (!match) continue;
+
+    const mappedPath = match[1].trim();
+    if (!mappedPath || mappedPath.endsWith(' (deleted)')) continue;
+
+    const base = path.posix.basename(mappedPath);
+    const dir = path.posix.dirname(mappedPath);
+
+    if (base === 'ld-linux-x86-64.so.2') {
+      if (!ldLinuxPath) {
+        ldLinuxPath = mappedPath;
+      }
+      glibcDirs.push(dir);
+    } else if (/^libc\.so(\.\d+)*$/.test(base)) {
+      if (!libcDir) {
+        libcDir = dir;
+      }
+      glibcDirs.push(dir);
+    } else if (/^libm\.so(\.\d+)*$/.test(base)) {
+      glibcDirs.push(dir);
+    } else if (/^libgcc_s\.so(\.\d+)*$/.test(base)) {
+      hasLibGcc = true;
+      libGccDirs.push(dir);
+    } else if (
+      /^lib[^/]+\.so(\.[\d.]+)*$/.test(base) &&
+      (dir.startsWith('/nix/store/') ||
+        dir.startsWith('/lib') ||
+        dir.startsWith('/usr/lib') ||
+        dir.startsWith('/run/'))
+    ) {
+      otherLibDirs.push(dir);
+    }
+  }
+
+  if (!ldLinuxPath && libcDir) {
+    ldLinuxPath = path.posix.join(libcDir, 'ld-linux-x86-64.so.2');
+  }
+
+  const seen = new Set<string>();
+  const libDirs: string[] = [];
+  for (const dir of [...libGccDirs, ...glibcDirs, ...otherLibDirs]) {
+    if (dir && !seen.has(dir)) {
+      seen.add(dir);
+      libDirs.push(dir);
+    }
+  }
+
+  return { ldLinuxPath, libDirs, hasLibGcc };
+}
+
+/**
+ * Resolves how to invoke a Linux x86_64 ELF binary.
+ *
+ * - On non-Linux hosts or standard FHS Linux where `/lib64/ld-linux-x86-64.so.2` exists,
+ *   spawns `binPath` directly with `args` untouched.
+ * - Inside NixOS / Dopame CES `bwrap` sandboxes where `/lib64/ld-linux-x86-64.so.2` is
+ *   absent, discovers the guest's `ld-linux-x86-64.so.2` and library directories from
+ *   `/proc/self/maps` (with `/nix/store` fallback if present) and invokes the binary via
+ *   `ld-linux-x86-64.so.2 --library-path <dirs> <binPath> ...args`.
+ */
+export function resolveLinuxSpawnCommand(
+  binPath: string,
+  args: string[],
+  env: NodeJS.ProcessEnv = process.env,
+  deps?: LinuxLoaderFsDeps,
+): LinuxSpawnCommand {
+  const platform = deps?.platform ?? process.platform;
+  if (platform !== 'linux') {
+    return { command: binPath, args: [...args], viaLoader: false, libraryPath: null };
+  }
+
+  const existsFn = deps?.existsSync ?? fs.existsSync;
+  if (safeExists(existsFn, STANDARD_LINUX_LOADER)) {
+    return { command: binPath, args: [...args], viaLoader: false, libraryPath: null };
+  }
+
+  const readFileFn =
+    deps?.readFileSync ?? ((p: string, enc: BufferEncoding) => fs.readFileSync(p, enc));
+  const readdirFn =
+    deps?.readdirSync ?? ((p: string) => fs.readdirSync(p, 'utf8') as string[]);
+
+  let parsed: NixOsLoaderInfo = { ldLinuxPath: null, libDirs: [], hasLibGcc: false };
+  try {
+    const mapsText = readFileFn('/proc/self/maps', 'utf8');
+    parsed = parseNixOsLoaderFromProcMaps(mapsText);
+  } catch {
+    // Fall back to /nix/store probing below
+  }
+
+  let ldLinuxPath =
+    parsed.ldLinuxPath && safeExists(existsFn, parsed.ldLinuxPath) ? parsed.ldLinuxPath : null;
+
+  let nixStoreEntries: string[] | null = null;
+  const getNixStoreEntries = (): string[] => {
+    if (nixStoreEntries === null) {
+      nixStoreEntries = safeReaddir(readdirFn, '/nix/store');
+    }
+    return nixStoreEntries;
+  };
+
+  if (!ldLinuxPath) {
+    for (const entry of getNixStoreEntries()) {
+      if (!/-glibc-/i.test(entry) || /-(dev|bin|doc|debug|locales|info|man|static|getent)$/i.test(entry)) {
+        continue;
+      }
+      const candidate = path.posix.join('/nix/store', entry, 'lib', 'ld-linux-x86-64.so.2');
+      if (safeExists(existsFn, candidate)) {
+        ldLinuxPath = candidate;
+        break;
+      }
+    }
+  }
+
+  if (!ldLinuxPath) {
+    return { command: binPath, args: [...args], viaLoader: false, libraryPath: null };
+  }
+
+  const seen = new Set<string>();
+  const libraryDirs: string[] = [];
+  const addDir = (dir?: string | null) => {
+    const trimmed = dir?.trim();
+    if (trimmed && !seen.has(trimmed)) {
+      seen.add(trimmed);
+      libraryDirs.push(trimmed);
+    }
+  };
+
+  for (const existing of (env.LD_LIBRARY_PATH ?? '').split(':')) {
+    addDir(existing);
+  }
+  for (const dir of parsed.libDirs) {
+    addDir(dir);
+  }
+  addDir(path.posix.dirname(ldLinuxPath));
+
+  const hasLibGcc =
+    parsed.hasLibGcc ||
+    libraryDirs.some((dir) => safeExists(existsFn, path.posix.join(dir, 'libgcc_s.so.1')));
+
+  if (!hasLibGcc) {
+    let foundLibGcc = false;
+    for (const stdDir of ['/run/current-system/sw/lib', '/usr/lib64', '/usr/lib']) {
+      if (safeExists(existsFn, path.posix.join(stdDir, 'libgcc_s.so.1'))) {
+        addDir(stdDir);
+        foundLibGcc = true;
+        break;
+      }
+    }
+    if (!foundLibGcc) {
+      const entries = getNixStoreEntries();
+      const preferred = entries.filter((e) => /gcc.*-lib(?:gcc)?$/i.test(e));
+      const fallback = entries.filter((e) => /gcc/i.test(e) && !/gcc.*-lib(?:gcc)?$/i.test(e));
+      for (const entry of [...preferred, ...fallback]) {
+        const libDir = path.posix.join('/nix/store', entry, 'lib');
+        if (safeExists(existsFn, path.posix.join(libDir, 'libgcc_s.so.1'))) {
+          addDir(libDir);
+          break;
+        }
+      }
+    }
+  }
+
+  const libraryPath = libraryDirs.length > 0 ? libraryDirs.join(':') : null;
+  const spawnArgs = libraryPath
+    ? ['--library-path', libraryPath, binPath, ...args]
+    : [binPath, ...args];
+
+  return {
+    command: ldLinuxPath,
+    args: spawnArgs,
+    viaLoader: true,
+    libraryPath,
+  };
+}
+
+/**
+ * Returns true ONLY when a Meilisearch startup failure looks like a transient
+ * TCP bind/port collision worth retrying on another random port. Spawn errors
+ * (`ENOENT`, `EACCES`, `ENOEXEC`), dynamic-linker/shared-library errors, and
+ * timeouts return false so startup falls back immediately without stalling.
+ */
+export function isPortBindFailure(stderr: string, spawnError: Error | null): boolean {
+  if (spawnError) {
+    return false;
+  }
+  return /address already in use|eaddrinuse|addrinuse|failed to bind|cannot assign requested address/i.test(
+    stderr,
+  );
+}
 
 /**
  * Checks if a TCP port on 127.0.0.1 is NOT listening by attempting a client connect.
@@ -118,32 +365,89 @@ async function waitForMeiliReady(
   masterKey: string,
   child: ChildProcess,
   timeoutMs = 20_000,
+  shouldAbort?: () => boolean,
 ): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (child.exitCode !== null) {
-      return false;
-    }
+  const isChildDead = () =>
+    Boolean(shouldAbort?.()) || child.exitCode !== null || child.signalCode !== null;
+
+  if (isChildDead()) {
+    return false;
+  }
+
+  let aborted = false;
+  let wakeSleep: (() => void) | null = null;
+  let activeFetchAbort: AbortController | null = null;
+
+  const triggerAbort = () => {
+    if (aborted) return;
+    aborted = true;
     try {
-      const healthRes = await rawLoopbackFetch(`${baseUrl}/health`);
-      if (healthRes.ok) {
-        const health = (await healthRes.json()) as { status?: string };
-        if (health?.status === 'available') {
-          // Verify authenticated API access too (not just unauthenticated /health)
-          const authRes = await rawLoopbackFetch(`${baseUrl}/indexes`, {
-            headers: { Authorization: `Bearer ${masterKey}` },
-          });
-          if (authRes.ok) {
-            return true;
+      activeFetchAbort?.abort();
+    } catch {
+      // Ignore abort errors
+    }
+    const wake = wakeSleep;
+    wakeSleep = null;
+    wake?.();
+  };
+
+  child.once('error', triggerAbort);
+  child.once('exit', triggerAbort);
+  child.once('close', triggerAbort);
+
+  const deadline = Date.now() + timeoutMs;
+  try {
+    while (!aborted && !isChildDead() && Date.now() < deadline) {
+      activeFetchAbort = new AbortController();
+      try {
+        const healthRes = await rawLoopbackFetch(`${baseUrl}/health`, {
+          signal: activeFetchAbort.signal,
+        });
+        if (aborted || isChildDead()) {
+          return false;
+        }
+        if (healthRes.ok) {
+          const health = (await healthRes.json()) as { status?: string };
+          if (health?.status === 'available') {
+            // Verify authenticated API access too (not just unauthenticated /health)
+            const authRes = await rawLoopbackFetch(`${baseUrl}/indexes`, {
+              headers: { Authorization: `Bearer ${masterKey}` },
+              signal: activeFetchAbort.signal,
+            });
+            if (authRes.ok) {
+              return true;
+            }
           }
         }
+      } catch {
+        // Still booting or aborted
+      } finally {
+        activeFetchAbort = null;
       }
-    } catch {
-      // Still booting
+
+      if (aborted || isChildDead()) {
+        return false;
+      }
+
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(() => {
+          wakeSleep = null;
+          resolve();
+        }, Math.min(250, remaining));
+        wakeSleep = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+      });
     }
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    return false;
+  } finally {
+    child.off('error', triggerAbort);
+    child.off('exit', triggerAbort);
+    child.off('close', triggerAbort);
   }
-  return false;
 }
 
 async function waitForMeiliTask(
@@ -630,8 +934,18 @@ export class MeilisearchManager {
     dataDir: string;
     webDistDir: string;
     masterKey: string;
+    binaryPathOverride?: string;
+    readyTimeoutMs?: number;
+    resolveSpawnCommand?: (
+      binPath: string,
+      args: string[],
+      env: NodeJS.ProcessEnv,
+    ) => LinuxSpawnCommand;
+    onSpawnAttempt?: (attempt: number, cmd: LinuxSpawnCommand) => void;
   }): Promise<MeilisearchStatus> {
     const { dataDir, webDistDir, masterKey } = options;
+    const readyTimeoutMs = options.readyTimeoutMs ?? 18_000;
+    const spawnResolver = options.resolveSpawnCommand ?? resolveLinuxSpawnCommand;
 
     // Ensure loopback traffic never goes through system proxy
     const existingNoProxy = process.env.NO_PROXY || process.env.no_proxy || '';
@@ -644,46 +958,64 @@ export class MeilisearchManager {
       process.env.no_proxy = merged;
     }
 
-    const bundledSrc = findBundledMeiliBinary(webDistDir);
-    if (bundledSrc) {
+    const bundledSrc = options.binaryPathOverride ? null : findBundledMeiliBinary(webDistDir);
+    if (options.binaryPathOverride || bundledSrc) {
       try {
-        const binPath = prepareExecutableBinary(bundledSrc, dataDir);
+        const binPath = options.binaryPathOverride
+          ? options.binaryPathOverride
+          : prepareExecutableBinary(bundledSrc!, dataDir);
         const dbPath = path.join(dataDir, 'meili');
         fs.mkdirSync(dbPath, { recursive: true });
 
-        // Up to 5 bind attempts in case of transient port collision
+        // Up to 5 bind attempts ONLY for transient TCP port collisions;
+        // spawn/loader/non-bind failures abort immediately and fall back to in-process.
         for (let attempt = 0; attempt < 5; attempt++) {
           const port = await pickFreeLoopbackPort();
           const baseUrl = `http://127.0.0.1:${port}`;
-          const child = spawn(
-            binPath,
-            [
-              '--http-addr',
-              `127.0.0.1:${port}`,
-              '--db-path',
-              dbPath,
-              '--no-analytics',
-              '--env',
-              'production',
-            ],
-            {
-              cwd: dataDir,
-              env: {
-                ...process.env,
-                MEILI_NO_ANALYTICS: 'true',
-                MEILI_MASTER_KEY: masterKey,
-              },
-              stdio: ['ignore', 'ignore', 'pipe'],
-            },
-          );
+          const meiliArgs = [
+            '--http-addr',
+            `127.0.0.1:${port}`,
+            '--db-path',
+            dbPath,
+            '--no-analytics',
+            '--env',
+            'production',
+          ];
+          const childEnv: NodeJS.ProcessEnv = {
+            ...process.env,
+            MEILI_NO_ANALYTICS: 'true',
+            MEILI_MASTER_KEY: masterKey,
+          };
+          const spawnCmd = spawnResolver(binPath, meiliArgs, childEnv);
+          options.onSpawnAttempt?.(attempt, spawnCmd);
+
+          const child = spawn(spawnCmd.command, spawnCmd.args, {
+            cwd: dataDir,
+            env: childEnv,
+            stdio: ['ignore', 'ignore', 'pipe'],
+          });
 
           let stderrBuf = '';
+          let spawnError: Error | null = null;
+          let exited = false;
+          let closed = false;
+          const closePromise = new Promise<void>((resolve) => {
+            child.once('close', () => {
+              closed = true;
+              resolve();
+            });
+          });
+
           child.stderr?.on('data', (chunk) => {
             stderrBuf = (stderrBuf + String(chunk)).slice(-2000);
           });
           child.on('error', (spawnErr) => {
+            spawnError = spawnErr;
             stderrBuf = (stderrBuf + `\n${spawnErr.message}`).slice(-2000);
-            if (this.child === child && !this.stopping) {
+            if (this.child === child) {
+              this.child = null;
+            }
+            if (!this.stopping) {
               this.status = {
                 ...this.status,
                 connected: false,
@@ -692,6 +1024,7 @@ export class MeilisearchManager {
             }
           });
           child.on('exit', (code, signal) => {
+            exited = true;
             if (this.child === child && !this.stopping) {
               this.child = null;
               this.status = {
@@ -702,8 +1035,14 @@ export class MeilisearchManager {
             }
           });
 
-          this.child = child;
-          const ok = await waitForMeiliReady(baseUrl, masterKey, child, 18_000);
+          this.child = spawnError ? null : child;
+          const ok = await waitForMeiliReady(
+            baseUrl,
+            masterKey,
+            child,
+            readyTimeoutMs,
+            () => spawnError !== null || exited,
+          );
           if (ok) {
             await ensureMeiliIndexes(baseUrl, masterKey);
             process.env.MEILI_HOST = baseUrl;
@@ -715,14 +1054,30 @@ export class MeilisearchManager {
               url: baseUrl,
               error: null,
             };
-            console.log(`[dopame:meili] Bundled Meilisearch ready at ${baseUrl} (db: ${dbPath})`);
+            console.log(
+              `[dopame:meili] Bundled Meilisearch ready at ${baseUrl}${spawnCmd.viaLoader ? ' (via NixOS ld-linux)' : ''} (db: ${dbPath})`,
+            );
             return this.getStatus();
+          }
+
+          if (exited && !closed && !spawnError) {
+            await Promise.race([
+              closePromise,
+              new Promise<void>((resolve) => setTimeout(resolve, 50)),
+            ]);
           }
 
           await this.stopChild();
           console.warn(
-            `[dopame:meili] Bind attempt ${attempt + 1} on port ${port} failed: ${stderrBuf.trim()}`,
+            `[dopame:meili] Attempt ${attempt + 1} on port ${port} failed: ${stderrBuf.trim() || 'no stderr output'}`,
           );
+
+          if (!isPortBindFailure(stderrBuf, spawnError)) {
+            console.warn(
+              '[dopame:meili] Non-port-collision startup failure; aborting binary retries and falling back to in-process Meilisearch.',
+            );
+            break;
+          }
         }
       } catch (err) {
         console.warn('[dopame:meili] Failed to launch bundled Meilisearch binary:', err);
@@ -755,27 +1110,37 @@ export class MeilisearchManager {
     this.child = null;
 
     try {
-      if (proc.exitCode === null) {
+      if (proc.exitCode === null && proc.signalCode === null && typeof proc.pid === 'number') {
         await new Promise<void>((resolve) => {
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            proc.off('exit', finish);
+            proc.off('close', finish);
+            resolve();
+          };
+
           const timer = setTimeout(() => {
             try {
               proc.kill('SIGKILL');
             } catch {
               // Already gone
             }
-            resolve();
+            finish();
           }, 1500);
 
-          proc.once('exit', () => {
-            clearTimeout(timer);
-            resolve();
-          });
+          proc.once('exit', finish);
+          proc.once('close', finish);
 
           try {
-            proc.kill('SIGTERM');
+            const sent = proc.kill('SIGTERM');
+            if (!sent) {
+              finish();
+            }
           } catch {
-            clearTimeout(timer);
-            resolve();
+            finish();
           }
         });
       }

@@ -14,7 +14,7 @@ Port of [LibreChat-AI/LibreChat](https://github.com/LibreChat-AI/LibreChat) (`v0
 - **Built-in Offline OpenAI-Compatible Local Model Server (`packages/api/src/dopame/mockOpenAI.ts`)**:
   - Auto-creates `ACDE_APP_DATA/librechat.yaml` on first boot with a ready-to-use **`Dopame Local`** OpenAI-compatible endpoint (`dopame-demo-chat`, `dopame-demo-coder`, `dopame-demo-writer`) intercepted in-process (works 100% offline with progressive SSE streaming, title generation, and preset system-instruction adherence, without breaking `acde-listen.js` AF_UNIX sockets or interfering with real OpenAI/Anthropic/Google/custom endpoints).
 - **Bundled Meilisearch (`acde-backend/meilisearch.ts`)**:
-  - Bundles Linux `x86_64` Meilisearch `v1.35.1` (downloaded & SHA-256 verified at build time), copies/chmods `+x` into `ACDE_APP_DATA/bin/meilisearch` at runtime, binds an ephemeral free port on `127.0.0.1:<port>` with DB in `ACDE_APP_DATA/meili`, waits for authenticated readiness, initializes `convos` and `messages` indexes with `filterableAttributes: ['user']`, and shuts down cleanly within 1.5s on `SIGTERM`/`SIGINT` so LMDB never locks across restarts. Includes an in-process Meilisearch HTTP API fallback on non-Linux dev hosts.
+  - Bundles Linux `x86_64` Meilisearch `v1.35.1` (downloaded & SHA-256 verified at build time), copies/chmods `+x` into `ACDE_APP_DATA/bin/meilisearch` at runtime, resolves NixOS `ld-linux-x86-64.so.2` and shared library paths from `/proc/self/maps` when `/lib64/ld-linux-x86-64.so.2` is absent, binds an ephemeral free port on `127.0.0.1:<port>` with DB in `ACDE_APP_DATA/meili`, waits for authenticated readiness, initializes `convos` and `messages` indexes with `filterableAttributes: ['user']`, and shuts down cleanly within 1.5s on `SIGTERM`/`SIGINT` so LMDB never locks across restarts. Includes an instant in-process Meilisearch HTTP API fallback on non-Linux dev hosts or if binary spawn fails.
 - **External MongoDB (现场安装) & Graceful Offline UI (`acde-backend/mongo.ts`, `acde-backend/server.ts`)**:
   - MongoDB is **not** bundled (SSPL license). On Linux, automatically probes `/tmp/mongodb-27017.sock` (AF_UNIX preferred) and falls back to `mongodb://127.0.0.1:27017/LibreChat` (or any URI set via `MONGO_URI` or saved via the UI reconnect dialog).
   - When MongoDB is not running, the backend still starts cleanly, serves the UI, exposes unauthenticated `GET /api/dopame/health` and `POST /api/dopame/mongo-reconnect`, and retries every 5s in the background instead of crashing.
@@ -34,7 +34,7 @@ On Linux / Dopame OS, start MongoDB locally using either the default Unix socket
 mongod --dbpath /var/lib/mongodb --bind_ip 127.0.0.1 --port 27017
 ```
 
-LibreChat automatically detects `/tmp/mongodb-27017.sock` first, then `mongodb://127.0.0.1:27017/LibreChat`. You can also enter a custom `mongodb://...` URI directly in the in-app MongoDB status banner and click **Reconnect**.
+LibreChat automatically detects `/tmp/mongodb-27017.sock` first, then `mongodb://127.0.0.1:27017/LibreChat`. Before initial setup completes, you can also click **Configure URI** in the in-app MongoDB status banner, enter a custom `mongodb://...` URI, and click **Save & Connect** (or click **Retry Connection** after starting `mongod`). Once LibreChat has initialized with a MongoDB URI, rebinding to a different URI over HTTP is blocked (`403`) — update `MONGO_URI` or `ACDE_APP_DATA/config.json` and restart LibreChat to change it.
 
 ## Core Feature Verification Steps
 
@@ -80,13 +80,14 @@ Click **`Studio`** (`Open Dopame Studio tools`) in the chat header to open the *
 1. **Safe Redacted Export (`client/src/dopame/redaction.ts`)**: Locally scrubs Emails, API Keys/Tokens, Phone Numbers, IPv4 Addresses, Cards/IDs, and custom comma-separated sensitive terms before Copy or `.md` download, displaying live per-category redaction counters and redacted Markdown preview.
 2. **Structured Handoff Brief & Persistent Action Checklist (`client/src/dopame/handoff.ts`)**: Deterministically extracts user goals, takeaways, code blocks, and TODO/action items into a per-conversation persistent checklist (`localStorage`), lets you check/add/remove items, copy Markdown, or click **Start Fresh Chat with Handoff** to pre-fill a new chat composer.
 3. **Message Revision & Response Diff Viewer (`client/src/dopame/diff.ts`)**: Automatically detects edited/regenerated sibling message revisions (and compares any two messages in the thread) with exact word/line LCS diffing, added/removed word counts, similarity %, and Unified vs. Split views.
-4. **Prompt A/B Assertion Evaluation Bench (`client/src/dopame/evalBench.ts`)**: Lets you build persistent multi-case prompt test suites (`localStorage`), load settings from any saved preset, run live streaming evaluations against `Dopame Local` or any configured model with `mustInclude` / `mustNotInclude` / `minWords` assertions, and view/export a latency-ms PASS/FAIL Scorecard table.
+4. **Prompt A/B Assertion Evaluation Bench (`client/src/dopame/evalBench.ts`)**: Lets you build persistent multi-case prompt test suites (`localStorage`), load settings from any saved preset, run live streaming evaluations against `Dopame Local` or any configured model with `mustContain` / `mustNotContain` / `minWords` assertions, and view/export a latency-ms PASS/FAIL Scorecard table.
 
 ## Local Build & Test
 
 ```bash
 bun install --frozen-lockfile
 bun test client/src/dopame/__tests__/dopame.spec.ts
+bun test tests/meilisearch-nixos.spec.ts
 acdev check --platform linux
 acdev build
 acdev dev

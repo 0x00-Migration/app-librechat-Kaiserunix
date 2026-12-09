@@ -198,7 +198,12 @@ async function main(): Promise<void> {
 
     const run = async (): Promise<boolean> => {
       if (meiliReadyPromise) {
-        await meiliReadyPromise;
+        try {
+          await meiliReadyPromise;
+        } catch (err) {
+          console.warn('[dopame] Meilisearch initialization rejected; continuing boot:', err);
+          meiliReadyPromise = null;
+        }
       }
 
       const mStatus = await mongo.discover(overrideUri);
